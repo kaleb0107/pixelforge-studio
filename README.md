@@ -23,10 +23,10 @@ Testes da lógica pura (Node ≥ 18, sem instalar pacotes):
 node --test "tests/*.test.js"
 ```
 
-## O que funciona de verdade (0.2.0 — sistema híbrido)
+## O que funciona de verdade (0.3.0)
 
 - **4 modalidades** com presets reais: Game Asset (64×64), Animation
-  (48×48, 4 frames), Cinematic (256×144 + prévia de parallax/câmera),
+  (48×48, 4 frames), Cinematic (256×144 + Cinematic Studio completo),
   Free Canvas (128×128) e tamanho personalizado.
 - **Editor**: pincel, borracha, pincel de dithering (duas cores), linha,
   retângulo/elipse (contorno e preenchido), balde, conta-gotas, seleção
@@ -94,3 +94,34 @@ pesquisa técnica.
 MIT — veja `LICENSE`. Escolhida por ser curta, permissiva e compatível
 com uso comercial e com a maioria das licenças de ferramentas de arte;
 quem usar o PixelForge pode fechar o próprio jogo/asset sem medo.
+
+## Novidades 0.3.0
+
+- **Cinematic Studio de verdade** (aba Cine): timeline de cenas com
+  duração, camadas fundo/personagem/overlay com parallax, câmera
+  pan/zoom com keyframes (zoom geométrico, ponto fixo sem deriva),
+  transições fade sobrepostas/corte, legenda por cena, partículas
+  chuva/neve/poeira determinísticas, formatos 16:9, 9:16 e 1:1,
+  preview com play/loop, áudio importado sincronizado no preview e
+  exportação WebM (com áudio quando o navegador permite; aviso honesto
+  quando não), GIF e sequência PNG. O filme salva dentro do projeto.
+- **Tilemap + presets de engine** (aba Mapa): fatiar tileset, pintar
+  mapa em camadas, colisão por tile com fusão de retângulos, exportar
+  mapa JSON + tileset PNG e importar de volta; presets Godot
+  (.tres SpriteFrames + .tscn), Unity, GameMaker e Defold com
+  hitbox/pivô/origem configuráveis (Unity/GameMaker/Defold são
+  JSON/manifesto para importador, dito na tela).
+- **Importar GIF animado** (aba Foto): decoder GIF próprio (LZW,
+  paletas, transparência, disposal, interlace, loop). Cada frame vira
+  frame do projeto com a duração original, editável e reexportável.
+  Modo preservar (pixels/paleta originais, redução por grade exata) ou
+  converter com **paleta compartilhada** entre todos os frames;
+  amostragem/limite de frames com aviso.
+- **PRO Tools gratuitos** (aba Pro): processamento em lote com fila e
+  progresso, biblioteca de assets local (sprite/paleta/personagem/
+  preset, teto honesto de 5 MB) e presets profissionais. Sem paywall.
+- **Blend modes e alpha por pixel**: normal/multiply/screen/overlay
+  por camada, `#rrggbbaa` compondo corretamente; projeto antigo migra.
+- **Performance medida**: composite 3,6–5,9× mais rápido frio e
+  11–14× repetido (cache), deserialize 4,2× — números e ressalvas em
+  `benchmarks/results-0.3.0.json` e `docs/DEV-REPORT.md`.

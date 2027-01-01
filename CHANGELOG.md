@@ -2,6 +2,26 @@
 
 ## Não lançado
 
+## 0.3.0 — Cinematic, tilemap, GIF, PRO Tools (2027-01-01)
+
+- Cinematic Studio: cenas/duração, camadas com parallax, câmera com
+  keyframes (zoom geométrico, centro em 1/zoom sem deriva, easings
+  linear/in/out/inOut/hold), fade sobreposto encurtando o total,
+  legenda, partículas determinísticas, 16:9/9:16/1:1, áudio importado
+  sincronizado, export WebM/GIF/sequência PNG; filme no projeto.
+- Tilemap: fatiar tileset, pintar mapa em camadas, colisão com fusão
+  2D de retângulos, JSON ida-e-volta com rejeição de corrompido;
+  presets Godot (.tres/.tscn), Unity, GameMaker, Defold com
+  hitbox/pivô/origem.
+- Importação de GIF animado: decoder próprio (LZW/paletas/disposal/
+  interlace/loop), preservar ou converter com paleta compartilhada,
+  amostragem com durações somadas, aplicar como animação editável.
+- PRO Tools: batch com fila/progresso/cancelamento, biblioteca local
+  de assets (5 MB), presets profissionais — gratuitos.
+- Blend modes por camada + alpha por pixel; composite otimizado com
+  cache/fingerprint e benchmark antes/depois publicado.
+- Suíte 161/161; UI headless com console limpo e prints fase3.
+
 ## 0.1.0 — Fase 1 (2027-01-01)
 
 Primeira versão funcional completa:

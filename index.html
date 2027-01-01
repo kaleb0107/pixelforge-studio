@@ -73,7 +73,7 @@
   </section>
 
   <footer class="home-foot">
-    <p>Fase 2: editor completo, camadas com grupos, laço/padrão/contorno/sombra, aba Studio (transformações, referência de personagem, animação procedural), pipeline foto→pixel com presets, IA gratuita sem chave (Pollinations) ou seu provedor, PNG/spritesheet/GIF/WebM. Sem conta: seu projeto fica no seu aparelho.</p>
+    <p>Fase 3: editor completo com blend modes, importar GIF animado virando pixel art, Cinematic Studio com cenas/câmera/partículas, tilemap com presets Godot/Unity/GameMaker/Defold, PRO Tools com batch e biblioteca, pipeline foto→pixel, IA gratuita sem chave (Pollinations) ou seu provedor, PNG/spritesheet/GIF/WebM. Sem conta: seu projeto fica no seu aparelho.</p>
   </footer>
 </main>
 
@@ -115,6 +115,8 @@
         <button type="button" data-tab="ai" class="tab">IA</button>
         <button type="button" data-tab="export" class="tab">Exportar</button>
         <button type="button" data-tab="cine" class="tab">Cine</button>
+        <button type="button" data-tab="map" class="tab">Mapa</button>
+        <button type="button" data-tab="pro" class="tab">Pro</button>
       </div>
 
       <section class="tab-page" data-page="color">
@@ -318,6 +320,9 @@
           <button id="photo-apply" class="btn primary" type="button">Aplicar como nova camada</button>
           <p class="hint" id="photo-status" role="status"></p>
         </div>
+        <h4>Importar GIF animado</h4>
+        <p class="hint">GIF vira animação editável: cada frame do GIF vira frame do projeto com a duração original. Modo preservar mantém pixels/paleta; converter usa paleta compartilhada entre todos os frames.</p>
+        <div id="gif-import-root"></div>
       </section>
 
       <section class="tab-page" data-page="ai" hidden>
@@ -414,17 +419,18 @@
       </section>
 
       <section class="tab-page" data-page="cine" hidden>
-        <p class="hint">Prévia cinematográfica mínima e real: as camadas ganham profundidade pela ordem da pilha (fundo anda menos) e a câmera faz pan/zoom sobre a animação. Timeline de vídeo completa é fase futura — aqui nada finge ser o que não é.</p>
-        <canvas id="cine-canvas" width="320" height="180"></canvas>
-        <label class="field">Parallax <span id="cine-parallax-label">50%</span>
-          <input id="cine-parallax" type="range" min="0" max="100" value="50">
-        </label>
-        <label class="field">Zoom da câmera <span id="cine-zoom-label">120%</span>
-          <input id="cine-zoom" type="range" min="100" max="250" value="120">
-        </label>
-        <div class="row">
-          <button id="cine-play" class="btn small" type="button">Reproduzir câmera</button>
-        </div>
+        <p class="hint">Cinematic Studio: cenas com duração, camadas com parallax, câmera com keyframes, transições, legenda, partículas e áudio. Exporta WebM/GIF/PNG. O filme salva dentro do projeto.</p>
+        <div id="cine-root"></div>
+      </section>
+
+      <section class="tab-page" data-page="map" hidden>
+        <p class="hint">Tilemap e presets de engine: fatie o tileset, pinte o mapa em camadas, marque colisão e exporte para Godot, Unity, GameMaker e Defold. O mapa salva dentro do projeto.</p>
+        <div id="tilemap-root"></div>
+      </section>
+
+      <section class="tab-page" data-page="pro" hidden>
+        <p class="hint">PRO Tools gratuitos: processamento em lote, biblioteca de assets neste aparelho e presets profissionais. Sem paywall.</p>
+        <div id="protools-root"></div>
       </section>
     </aside>
   </div>
@@ -454,6 +460,9 @@
     <button type="button" data-open="studio">Studio</button>
     <button type="button" data-open="photo">Foto</button>
     <button type="button" data-open="export">Exportar</button>
+    <button type="button" data-open="cine">Cine</button>
+    <button type="button" data-open="map">Mapa</button>
+    <button type="button" data-open="pro">Pro</button>
   </nav>
 </div>
 
