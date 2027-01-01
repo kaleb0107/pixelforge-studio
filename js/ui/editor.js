@@ -6,6 +6,7 @@ import {
   duplicateLayer, moveLayer, mergeLayerDown, addFrame, duplicateFrame,
   deleteFrame, moveFrame, compositeFrame, resizeProject, emptyCells,
   addGroup, deleteGroup, updateGroup, assignLayerToGroup, getGroup, uid,
+  BLEND_MODES, normalizeBlendMode, setLayerBlend,
 } from '../core/project.js';
 import {
   flipBuffer, rotateSelection, lassoMask, moveSelection, patternAt, PATTERNS,
@@ -23,6 +24,12 @@ import { encodeGIF } from '../core/gif.js';
 import { History, makePixelPatch, applyRect } from '../core/history.js';
 import { saveAutosave, loadAutosave, clearAutosave, loadAiConfig, saveAiConfig, clearAiConfig } from './storage.js';
 import { aiConfigProblem, generateImage, POLLINATIONS_INFO } from './ai.js';
+import { mountCinematic } from './cinematic.js';
+import { mountTilemap } from './tilemap.js';
+import { mountProTools } from './protools.js';
+import { mountGifImport } from './gif-import.js';
+import { migrateFilm } from '../core/cinematic.js';
+import { serializeTilemap, deserializeTilemap } from '../core/tilemap.js';
 
 const $ = (id) => document.getElementById(id);
 const MODES = {
@@ -52,7 +59,7 @@ const state = {
   dirty: true,
   version: 0, // invalida caches (onion, miniaturas)
   photo: null, // {bitmap, result}
-  cinePlaying: false,
+  mounts: {}, // cinematic/tilemap/protools/gif (0.3.0)
 };
 
 const icon = (path) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
@@ -228,6 +235,7 @@ function openEditor(project) {
   renderTimeline();
   renderPalette();
   fitView();
+  refreshMounts();
   markDirty();
   if (project.mode === 'cinematic') switchTab('cine');
 }
@@ -403,7 +411,9 @@ $('sym-v').addEventListener('change', (e) => { state.project.settings.symmetryV 
 function switchTab(name) {
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === name));
   document.querySelectorAll('.tab-page').forEach((pg) => { pg.hidden = pg.dataset.page !== name; });
-  if (name === 'cine') drawCine(0);
+  if (name === 'cine') state.mounts.cinematic?.refresh?.();
+  if (name === 'map') state.mounts.tilemap?.refresh?.();
+  if (name === 'pro') state.mounts.protools?.refresh?.();
   if (name === 'studio' && state.project) { renderGroups(); renderReferences(); updateSelectionInfo(); }
 }
 document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => switchTab(t.dataset.tab)));
@@ -473,6 +483,19 @@ function renderLayers() {
     opacity.value = Math.round(layer.opacity * 100);
     opacity.className = 'layer-opacity'; opacity.title = 'Opacidade da camada';
     opacity.addEventListener('input', () => { layer.opacity = Number(opacity.value) / 100; state.dirty = true; scheduleAutosave(); });
+    const blend = document.createElement('select');
+    blend.className = 'layer-blend'; blend.title = 'Modo de mesclagem da camada';
+    blend.setAttribute('aria-label', 'Modo de mesclagem da camada');
+    const blendLabels = { normal: 'Normal', multiply: 'Multiplicar', screen: 'Tela', overlay: 'Sobrepor' };
+    for (const mode of BLEND_MODES) {
+      const option = document.createElement('option');
+      option.value = mode; option.textContent = blendLabels[mode] || mode;
+      blend.appendChild(option);
+    }
+    blend.value = normalizeBlendMode(layer.blend);
+    blend.addEventListener('change', () => {
+      if (setLayerBlend(p, layer.id, blend.value)) markDirty(true);
+    });
     const up = document.createElement('button');
     up.type = 'button'; up.className = 'icon-btn'; up.textContent = '↑'; up.title = 'Subir camada';
     up.addEventListener('click', () => structuralChange(() => moveLayer(p, layer.id, 1)));
@@ -488,9 +511,9 @@ function renderLayers() {
       chip.className = 'layer-group-chip';
       chip.textContent = group.name;
       chip.title = `Grupo: ${group.name}`;
-      row.append(eye, lock, name, chip, opacity, up, down);
+      row.append(eye, lock, name, chip, blend, opacity, up, down);
     } else {
-      row.append(eye, lock, name, opacity, up, down);
+      row.append(eye, lock, name, blend, opacity, up, down);
     }
     list.appendChild(row);
   }
@@ -690,14 +713,22 @@ function renderStage() {
     if (onionCache.prev) drawCells(ctx, onionCache.prev, p.width, p.height, 0.35, '#c94a4a');
     if (onionCache.next) drawCells(ctx, onionCache.next, p.width, p.height, 0.35, '#3e7cb1');
   }
-  // camadas do frame atual
+  // camadas do frame atual; com algum blend não-normal visível, o
+  // palco mostra o composite do core (mesma matemática do export)
   const frame = p.frames[p.activeFrame];
-  for (const layer of p.layers) {
-    if (!layer.visible) continue;
-    const group = getGroup(p, layer.groupId);
-    if (group && group.visible === false) continue;
-    const cells = frame.cells[layer.id];
-    if (cells) drawCells(ctx, cells, p.width, p.height, layer.opacity * (group ? group.opacity : 1));
+  const hasBlend = p.layers.some((layer) => layer.visible
+    && normalizeBlendMode(layer.blend) !== 'normal'
+    && !(getGroup(p, layer.groupId)?.visible === false));
+  if (hasBlend) {
+    drawCells(ctx, compositeFrame(p, p.activeFrame), p.width, p.height, 1);
+  } else {
+    for (const layer of p.layers) {
+      if (!layer.visible) continue;
+      const group = getGroup(p, layer.groupId);
+      if (group && group.visible === false) continue;
+      const cells = frame.cells[layer.id];
+      if (cells) drawCells(ctx, cells, p.width, p.height, layer.opacity * (group ? group.opacity : 1));
+    }
   }
   if (shapePreview) {
     for (const [x, y, color] of shapePreview.points) {
@@ -772,6 +803,12 @@ function inBounds(x, y) {
   const p = state.project;
   return x >= 0 && y >= 0 && x < p.width && y < p.height;
 }
+// Ferramentas de cor (blendHex/shade/lighten) só entendem #rrggbb:
+// célula com alpha entra pelo RGB e o alpha é recolocado depois
+// (shade/lighten) ou descartado na mistura do pincel (blendCellHex).
+const rgbPart = (hex) => (hex && hex.length === 9 ? hex.slice(0, 7) : hex);
+const alphaSuffix = (hex) => (hex && hex.length === 9 ? hex.slice(7) : '');
+const blendCellHex = (bottom, top, alpha) => blendHex(rgbPart(bottom), top, alpha);
 function paintAt(x, y, color) {
   const p = state.project;
   const cells = activeCells();
@@ -786,24 +823,24 @@ function paintAt(x, y, color) {
       if (stroke.visited.has(i)) continue;
       stroke.visited.add(i);
       const c = stroke.button === 2 ? state.secondary : state.primary;
-      cells[i] = state.brushOpacity >= 1 ? c : blendHex(cells[i], c, state.brushOpacity);
+      cells[i] = state.brushOpacity >= 1 ? c : blendCellHex(cells[i], c, state.brushOpacity);
     } else if (state.tool === 'shade' || state.tool === 'lighten') {
       // 1 passo por pixel por traço: visited impede acumular no arrasto.
       if (stroke.visited.has(i) || !cells[i]) continue;
       stroke.visited.add(i);
-      cells[i] = state.tool === 'shade' ? shadeColor(cells[i], 1) : lightenColor(cells[i], 1);
+      cells[i] = (state.tool === 'shade' ? shadeColor(rgbPart(cells[i]), 1) : lightenColor(rgbPart(cells[i]), 1)) + alphaSuffix(cells[i]);
     } else if (state.tool === 'dither') {
       const c = (px + py) % 2 === 0 ? state.primary : state.secondary;
       if (stroke.visited.has(i)) continue;
       stroke.visited.add(i);
-      cells[i] = state.brushOpacity >= 1 ? c : blendHex(cells[i], c, state.brushOpacity);
+      cells[i] = state.brushOpacity >= 1 ? c : blendCellHex(cells[i], c, state.brushOpacity);
     } else if (color === null) {
       cells[i] = null;
     } else {
       // Opacidade do pincel não acumula no mesmo traço.
       if (stroke.visited.has(i)) continue;
       stroke.visited.add(i);
-      cells[i] = state.brushOpacity >= 1 ? color : blendHex(cells[i], color, state.brushOpacity);
+      cells[i] = state.brushOpacity >= 1 ? color : blendCellHex(cells[i], color, state.brushOpacity);
     }
   }
   state.dirty = true;
@@ -830,7 +867,8 @@ function beginStroke(e, pos) {
     // Conta-gotas lê a composição (o que você vê), de cima para baixo.
     const cells = compositeFrame(p, p.activeFrame);
     if (inBounds(pos.x, pos.y) && cells[pos.y * p.width + pos.x]) {
-      setPrimary(cells[pos.y * p.width + pos.x]);
+      // UI de cor não tem alpha: conta-gotas pega só o RGB.
+      setPrimary(rgbPart(cells[pos.y * p.width + pos.x]));
     }
     stroke = null;
     return;
@@ -960,7 +998,7 @@ function endStroke(commit = true) {
     for (const [x, y] of pts) {
       if (!inBounds(x, y)) continue;
       const i = y * p.width + x;
-      cells[i] = state.brushOpacity >= 1 ? state.primary : blendHex(current.before[i], state.primary, state.brushOpacity);
+      cells[i] = state.brushOpacity >= 1 ? state.primary : blendCellHex(current.before[i], state.primary, state.brushOpacity);
     }
     stroke = null;
   }
@@ -1960,7 +1998,9 @@ $('export-gif').addEventListener('click', () => {
   const scale = Math.max(1, Math.min(16, Number($('gif-scale').value) || 1));
   try {
     const frames = p.frames.map((frame, i) => ({
-      pixels: compositeFrame(p, i),
+      // GIF só tem transparência de 1 bit: alpha < 128 some, resto opaco.
+      pixels: compositeFrame(p, i).map((hex) => (!hex ? null
+        : hex.length === 9 && parseInt(hex.slice(7), 16) < 128 ? null : rgbPart(hex))),
       durationMs: frame.durationMs || Math.round(1000 / p.fps),
     }));
     const gif = encodeGIF(frames, p.width, p.height, { scale, loop: p.settings.loop !== false });
@@ -2001,72 +2041,102 @@ $('export-webm').addEventListener('click', async () => {
   $('export-status').textContent = 'WebM baixado.';
 });
 
-// ---------- prévia cinematic (parallax + câmera) ----------
-function drawCine(t) {
+// ---------- módulos 0.3.0: cinematic, tilemap, pro tools, GIF ----------
+function toast(message) {
+  const el = $('autosave-status');
+  if (el) el.textContent = message;
+}
+function applyGifAnimation({ width, height, frames, palette, name }) {
   const p = state.project;
-  if (!p) return;
-  const canvas = $('cine-canvas');
-  const ctx = canvas.getContext('2d');
-  ctx.imageSmoothingEnabled = false;
-  ctx.fillStyle = '#101216';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  const parallax = Number($('cine-parallax').value) / 100;
-  const zoom = Number($('cine-zoom').value) / 100;
-  $('cine-parallax-label').textContent = `${$('cine-parallax').value}%`;
-  $('cine-zoom-label').textContent = `${$('cine-zoom').value}%`;
-  // Câmera: pan senoidal + zoom; camadas do fundo deslocam menos.
-  const camX = Math.sin(t * Math.PI * 2) * canvas.width * 0.08;
-  const baseScale = Math.max(canvas.width / p.width, canvas.height / p.height) * zoom;
-  const frame = p.frames[p.activeFrame];
-  p.layers.forEach((layer, li) => {
-    if (!layer.visible) return;
-    const cells = frame.cells[layer.id];
-    if (!cells) return;
-    const depth = p.layers.length <= 1 ? 1 : li / (p.layers.length - 1);
-    const offsetX = (canvas.width - p.width * baseScale) / 2 - camX * (0.25 + depth * parallax);
-    const offsetY = (canvas.height - p.height * baseScale) / 2;
-    ctx.globalAlpha = layer.opacity;
-    for (let y = 0; y < p.height; y++) for (let x = 0; x < p.width; x++) {
-      const color = cells[y * p.width + x];
-      if (!color) continue;
-      ctx.fillStyle = color;
-      ctx.fillRect(offsetX + x * baseScale, offsetY + y * baseScale, Math.ceil(baseScale), Math.ceil(baseScale));
-    }
-    ctx.globalAlpha = 1;
+  if (!p || !frames?.length) return;
+  structuralChange(() => {
+    p.width = width; p.height = height;
+    p.mode = 'animation';
+    if (name) p.name = name.replace(/\.gif$/i, '');
+    if (Array.isArray(palette) && palette.length) p.palette = [...palette];
+    const layer = { id: uid('layer'), name: 'GIF', visible: true, locked: false, opacity: 1, groupId: null, blend: 'normal' };
+    p.layers = [layer];
+    p.groups = [];
+    p.frames = frames.map((f) => ({
+      id: uid('frame'),
+      durationMs: Math.max(10, Math.min(10000, Math.round(f.durationMs || 125))),
+      cells: { [layer.id]: [...f.pixels] },
+    }));
+    p.activeFrame = 0;
+    p.activeLayerId = layer.id;
+    state.selection = null; state.selectionMask = null;
+    return true;
+  });
+  syncControlsFromProject();
+  renderPalette();
+  fitView();
+  refreshMounts();
+  toast(`GIF aplicado: ${frames.length} frames editáveis na timeline.`);
+}
+function ensureMounts() {
+  if (state.mounts.cinematic) return;
+  state.mounts.cinematic = mountCinematic($('cine-root'), {
+    getProject: () => state.project,
+    getFilm: () => state.project?.film,
+    onChange: (film) => { if (state.project) { state.project.film = film; scheduleAutosave(); } },
+    toast,
+  });
+  state.mounts.tilemap = mountTilemap($('tilemap-root'), {
+    getProject: () => state.project,
+    download,
+    toast,
+    onChange: ({ map }) => {
+      if (state.project && map) {
+        try { state.project.tilemap = JSON.parse(serializeTilemap(map)); } catch { /* mapa inválido não salva */ }
+        scheduleAutosave();
+      }
+    },
+  });
+  state.mounts.protools = mountProTools($('protools-root'), {
+    getProject: () => state.project,
+    getPalette: () => state.project?.palette || [],
+    applyPalette: (colors) => {
+      if (!state.project || !colors?.length) return;
+      state.project.palette = [...colors];
+      renderPalette(); markDirty();
+      toast('Paleta aplicada ao projeto.');
+    },
+    insertPixelsAsLayer: (pixels, width, height, layerName) => {
+      const resize = $('photo-resize');
+      const was = resize?.checked;
+      if (resize) resize.checked = false;
+      applyPixelsAsLayer(pixels, width, height, layerName || 'Asset da biblioteca');
+      if (resize) resize.checked = was;
+    },
+    getCharacterReference: () => state.project?.references?.[state.project.references.length - 1] || null,
+    applyCharacterReference: (reference) => {
+      if (!state.project || !reference) return;
+      state.project.references = [...(state.project.references || []), reference];
+      renderReferences(); markDirty();
+      toast('Referência de personagem adicionada ao projeto (aba Studio).');
+    },
+    getCurrentConfig: () => photoConfigFromUI(),
+    applyPresetConfig: (config) => {
+      applyPhotoConfigToUI(config);
+      toast('Preset aplicado aos controles da aba Foto.');
+    },
+    toast,
+  });
+  state.mounts.gif = mountGifImport($('gif-import-root'), {
+    applyAnimation: applyGifAnimation,
+    toast,
   });
 }
-for (const id of ['cine-parallax', 'cine-zoom']) {
-  $(id).addEventListener('input', () => drawCine(0));
-}
-$('cine-play').addEventListener('click', () => {
-  if (state.cinePlaying) {
-    state.cinePlaying = false;
-    $('cine-play').textContent = 'Reproduzir câmera';
-    return;
+function refreshMounts() {
+  if (!state.project) return;
+  ensureMounts();
+  // Migração: projeto antigo sem film/tilemap ganha os padrões ao abrir
+  // as abas; projeto novo restaura o que estava salvo.
+  state.project.film = migrateFilm(state.project.film);
+  state.mounts.cinematic.setFilm(state.project.film);
+  if (state.project.tilemap) {
+    try { state.mounts.tilemap.setMap(deserializeTilemap(state.project.tilemap)); }
+    catch { toast('Tilemap salvo estava corrompido e não foi carregado.'); }
   }
-  state.cinePlaying = true;
-  $('cine-play').textContent = 'Parar câmera';
-  const p = state.project;
-  const start = performance.now();
-  const totalMs = p.frames.reduce((s, f) => s + (f.durationMs || 125), 0) || 1000;
-  let lastFrame = -1;
-  const tick = (now) => {
-    if (!state.cinePlaying) return;
-    const elapsed = (now - start) % totalMs;
-    let acc = 0, idx = 0;
-    for (let i = 0; i < p.frames.length; i++) {
-      acc += p.frames[i].durationMs || 125;
-      if (elapsed < acc) { idx = i; break; }
-      idx = i;
-    }
-    if (idx !== lastFrame) {
-      lastFrame = idx;
-      p.activeFrame = idx;
-      state.dirty = true;
-      renderTimeline();
-    }
-    drawCine(elapsed / totalMs);
-    requestAnimationFrame(tick);
-  };
-  requestAnimationFrame(tick);
-});
+  state.mounts.protools.refresh?.();
+}
