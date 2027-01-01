@@ -556,3 +556,17 @@ semi-realista) e o processamento converteu 25.883 → 16 cores em 64×64.
 Conclusão prática: provedor gratuito serve como fonte de imagem; quem
 faz o sprite é o Pixel Processing Engine. Identidade de personagem sem
 LoRA/IP-Adapter não é garantida.
+
+## Atualização 0.3.0
+
+Cinematic/tilemap/GIF/PRO Tools implementados com código próprio
+(zero dependências). Decoder GIF validado contra GIF gerado pelo
+Pillow (pixel a pixel) além do roundtrip com nosso encoder — pegou e
+corrigiu off-by-one no crescimento da largura LZW. Presets de engine:
+Godot .tres/.tscn gerados em texto; Unity/GameMaker/Defold são
+JSON/manifesto para importador (nenhuma dessas engines importa
+sozinha, e o Defold não é o .atlas nativo) — documentado no código.
+Benchmark de performance em `benchmarks/results-0.3.0.json` (VM
+compartilhada: operações não tocadas oscilaram; ganhos grandes estão
+acima do ruído). GIF encode segue o maior gargalo (~5,3 s em
+64×64×12 escala 2 com >255 cores) — frente futura.

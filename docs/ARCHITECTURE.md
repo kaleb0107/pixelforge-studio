@@ -161,3 +161,26 @@ rotulado). Consistência em `js/core/consistency.js` (referências salvas
 em `project.references[]`, validação numérica). Grupos de camadas são
 rótulos com visibilidade/opacidade no composite. Detalhes e limitações
 por fase em `docs/DEV-REPORT.md`.
+
+## Rodada 0.3.0 — cinematic, tilemap, GIF, PRO Tools, performance
+
+Módulos novos puros em `js/core/` (cinematic, tilemap, engine-presets,
+batch, library, gif-decode, gif-import) com UI montável em `js/ui/`
+(cinematic, tilemap, protools, gif-import), integrados por abas no
+editor sem duplicar o motor. Filme (`project.film`) e tilemap
+(`project.tilemap`) são campos aditivos do projeto: antigo abre com
+null e ganha padrão ao abrir a aba; novo salva/reabre os dois.
+
+Decisões conferidas com o Claude (retorno parcial, limite gratuito
+cortou antes do ZIP — continuação pendente dele): zoom de câmera
+geométrico com centro interpolado em 1/zoom (ponto fixo sem deriva),
+transição de entrada sobrepondo o fim da anterior e encurtando o
+total com grampo, easings in/out/hold, busca binária de keyframes,
+fusão 2D de retângulos de colisão, tilemap JSON sem perda rejeitando
+corrompido. **Implementação e testes são nossos** (código dele ficou
+no sandbox dele, nada copiado). MediaRecorder/WebM ele não testou;
+nosso export avisa quando o navegador não suporta.
+
+Performance: formato salvo continua hex|null; o tipado ficou interno
+ao composite (parse cacheado, acumulador premultiplicado Float64,
+cache por fingerprint de conteúdo). Benchmark em `benchmarks/`.

@@ -82,8 +82,81 @@ UI dirigida em Chromium headless: 39/39 checks com eventos de ponteiro
 reais, console limpo. Prints fase2 em
 `workspace/goals/pixelforge-studio-pixel-art-open-source/files/`.
 
+## 0.3.0 — Cinematic, tilemap/presets, GIF, PRO Tools, performance
+
+### Cinematic Studio ✅
+Timeline de cenas (duração, duplicar/reordenar), camadas
+fundo/personagem/overlay com parallax e keyframes, câmera pan/zoom
+com keyframes, fade sobreposto/corte, legenda, partículas
+chuva/neve/poeira determinísticas por seed, 16:9/9:16/1:1, preview
+play/pause/loop, áudio importado sincronizado no preview e misturado
+no WebM quando o navegador permite (senão aviso honesto na UI),
+export GIF (≤320px/12fps, teto 600 frames) e sequência PNG
+(manifesto + PNGs numerados, teto 240). Filme salva no projeto com
+migração. Limite: WebM é tempo real (MediaRecorder) e suporte varia.
+
+### Tilemap + presets de engine ✅
+Fatiar tileset (margin/spacing), pintar mapa em camadas
+(pintar/borracha/balde), colisão por tile com fusão gulosa 2D
+(bloco 10×8 = 1 retângulo), mapa JSON + tileset PNG ida-e-volta,
+formato atual rejeita corrompido/truncado com erro claro (legado
+segue leniente). Presets: Godot .tres SpriteFrames + .tscn com
+CollisionShape2D, Unity/GameMaker JSON, Defold manifesto+JSON —
+hitbox/pivô/origem configuráveis, nomes escapados, tudo parseável em
+teste. Honestidade: Unity/GameMaker/Defold precisam de importador.
+
+### Importação de GIF animado ✅ (pedido do Kaleb nesta fase)
+Decoder próprio: 87a/89a, paleta global/local, LZW completo,
+transparência, disposal 0–3, interlace, loop NETSCAPE, limites com
+erro/truncamento sinalizado. Validado contra GIF do Pillow pixel a
+pixel (pegou off-by-one de largura LZW, corrigido). Aplicar vira
+animação editável com durações originais; preservar pixels/paleta
+(redução por grade exata quando detectada) ou converter com paleta
+compartilhada entre frames; amostragem soma durações e avisa o corte.
+
+### PRO Tools ✅
+Batch com fila/concorrência/progresso/cancelamento/erro isolado sobre
+o pipeline real; biblioteca local sprite/paleta/personagem/preset
+(localStorage, teto 5 MB com erro sem alterar nada, import/export
+JSON); presets profissionais aplicáveis e preset do usuário. Grátis.
+
+### Performance/blend/alpha ✅ (benchmark publicado)
+`benchmarks/bench.mjs` + `results-0.3.0.json` (mediana, VM
+compartilhada — não tocados oscilaram 0,89–1,61×): composite
+128 frio 238→67 ms (3,6×), repetido 247→22 ms (11,3×), 256 frio
+546→93 ms (5,9×), repetido 594→42 ms (14×), deserialize 351→83 ms
+(4,2×). Formato salvo não mudou (hex|null); tipado interno ao
+composite + cache por fingerprint. Blend normal/multiply/screen/
+overlay W3C premultiplicado, alpha por pixel `#rrggbbaa`, migração de
+projeto antigo. Parciais: UI de cor sem alpha (conta-gotas pega RGB),
+GIF binariza alpha, consistency/animation-assist ignoram translúcido.
+Achado: GIF encode ~5,3 s (64×64×12 escala 2, >255 cores) é o maior
+gargalo — frente própria futura.
+
+### Claude nesta fase (parcial, pendente dele)
+Retorno parcial: limite gratuito cortou antes do ZIP/explicação
+final (libera 20:00, agente principal pede continuação). Ele
+executou/testou 11/11 no ambiente dele: câmera (zoom geométrico,
+centro em 1/zoom ponto fixo, easings, busca binária), timeline
+(transição de entrada sobreposta encurtando total, grampo), blend,
+parallax, tilemap JSON sem perda rejeitando corrupção, colisão
+80 células→1 retângulo, GIF decodificado pelo Pillow incl. fronteira
+LZW. MediaRecorder/WebM ele NÃO testou. Código ficou no sandbox
+dele, sem ZIP: **nada copiado** — implementamos o nosso seguindo as
+ideias, com testes equivalentes (ponto fixo, sobreposição/grampo,
+fusão 80→1, corrupção rejeitada). Pendente dele: ZIP/código,
+explicação final e teste de MediaRecorder.
+
+### Testes 0.3.0
+Suíte **161/161** (`npm test`), incluindo e2e novo (GIF→animação→GIF,
+filme+tilemap no projeto, batch/biblioteca/presets). UI em Chromium
+headless dirigido por CDP: home, desenho por ponteiro, abas
+Cine/Mapa/Pro/Foto/Camadas montadas com botões/inputs reais, console
+limpo; prints fase3 (desktop/mobile/editor/cinematic/tilemap) em
+`workspace/goals/pixelforge-studio-pixel-art-open-source/files/`.
+Teste real no S21 FE continua pendente do Kaleb no link publicado.
+
 ### Próxima fase (sem perguntar, ordem permanente)
-Cinematic de verdade (timeline de cenas/câmera/áudio/export vídeo),
-tilemap + presets Godot/Unity/GameMaker, cel tipado p/ performance,
-blend modes/alpha por pixel, e avaliação de modelo local ONNX no S21 FE
-com licença de pesos verificada antes de qualquer download.
+Otimizar GIF encode (gargalo medido), alpha na UI de cor, avaliação
+de modelo local ONNX no S21 FE com licença de pesos verificada antes
+de qualquer download, e o que o retorno completo do Claude trouxer.
