@@ -544,3 +544,15 @@ GPL/sem licença, e qualquer "IA" simulada.
   neste ambiente — não mede desempenho nem UX no S21 FE.
 - Números de stars/push são foto de 2027-01-01 e mudam; servem só como
   sinal de atividade.
+
+## Atualização 0.2.0 — experimento e IA real
+
+Experimento fase2 (`comparison-fase2.png`, `metrics-fase2.json`): presets
+8/16/32/HD, limpeza de artefatos+contorno e remoção de fundo medidos;
+grade ×8 recuperada (confiança 0,871). Teste real Pollinations
+(`ai-generated.png` → `ai-processed.png`, `ai-metrics.json`): HTTP 200 em
+5,8s, logo no canto confirmado, modelo ignorou "pixel art" (render
+semi-realista) e o processamento converteu 25.883 → 16 cores em 64×64.
+Conclusão prática: provedor gratuito serve como fonte de imagem; quem
+faz o sprite é o Pixel Processing Engine. Identidade de personagem sem
+LoRA/IP-Adapter não é garantida.

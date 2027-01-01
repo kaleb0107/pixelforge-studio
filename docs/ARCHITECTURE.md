@@ -149,3 +149,15 @@ ponto. Arquivos de algoritmo têm cabeçalho de proveniência.
 Código do ZIP em revisão isolada já concluída; integração de trechos
 dele, se um dia acontecer, será rodada própria com licença resolvida e
 registro de origem aqui.
+
+## Rodada 0.2.0 — três motores
+
+AI Generation (`js/core/ai.js`: Pollinations padrão sem chave, custom
+OpenAI-compatível, local-onnx não conectado com erro claro) → Pixel
+Processing (`js/core/processing.js`: pipeline puro por etapas, presets,
+Sobel/componentes/grade/ramps) → Editor (`js/ui/editor.js` + aba Studio)
+→ Animation (timeline + `js/core/animation-assist.js` procedural
+rotulado). Consistência em `js/core/consistency.js` (referências salvas
+em `project.references[]`, validação numérica). Grupos de camadas são
+rótulos com visibilidade/opacidade no composite. Detalhes e limitações
+por fase em `docs/DEV-REPORT.md`.
