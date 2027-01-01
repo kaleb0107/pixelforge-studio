@@ -1,0 +1,129 @@
+{
+  "experiment": "foto->pixel: median cut + dithering (imagem sintetica local)",
+  "source_size": [
+    512,
+    512
+  ],
+  "pixel_size": [
+    64,
+    64
+  ],
+  "downscale_filter": "BOX (media de area)",
+  "palette_method": "median cut (PIL Image.quantize MEDIANCUT) sobre a imagem reduzida",
+  "palette_size": 16,
+  "palette_rgb": [
+    [
+      172,
+      177,
+      133
+    ],
+    [
+      142,
+      113,
+      102
+    ],
+    [
+      176,
+      96,
+      112
+    ],
+    [
+      36,
+      92,
+      74
+    ],
+    [
+      191,
+      85,
+      118
+    ],
+    [
+      164,
+      75,
+      125
+    ],
+    [
+      109,
+      73,
+      115
+    ],
+    [
+      44,
+      66,
+      84
+    ],
+    [
+      40,
+      84,
+      70
+    ],
+    [
+      127,
+      58,
+      117
+    ],
+    [
+      99,
+      50,
+      110
+    ],
+    [
+      81,
+      57,
+      102
+    ],
+    [
+      80,
+      52,
+      111
+    ],
+    [
+      74,
+      52,
+      110
+    ],
+    [
+      81,
+      42,
+      97
+    ],
+    [
+      58,
+      37,
+      92
+    ]
+  ],
+  "reference_for_metrics": "imagem reduzida 64x64 sem quantizacao",
+  "variants": {
+    "none": {
+      "mse": 298.05,
+      "mae": 8.3,
+      "psnr_db": 23.39,
+      "colors_used": 16
+    },
+    "floyd_steinberg": {
+      "mse": 399.78,
+      "mae": 10.28,
+      "psnr_db": 22.11,
+      "colors_used": 16
+    },
+    "bayer_4x4": {
+      "mse": 401.13,
+      "mae": 12.09,
+      "psnr_db": 22.1,
+      "colors_used": 16
+    },
+    "atkinson": {
+      "mse": 335.45,
+      "mae": 9.09,
+      "psnr_db": 22.87,
+      "colors_used": 16
+    }
+  },
+  "notes": [
+    "MSE/PSNR medem fidelidade numerica ao reduzido, NAO qualidade percebida: dithering tende a piorar o MSE pixel a pixel e melhorar o tom medio percebido.",
+    "Bayer usa amplitude de perturbacao de 48 niveis (parametro arbitrario do experimento).",
+    "Atkinson difunde so 6/8 do erro (descarta 2/8), por isso preserva contraste."
+  ],
+  "runtime_s": 0.547
+}
