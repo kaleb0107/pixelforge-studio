@@ -1,0 +1,59 @@
+{
+  "provider": "pollinations",
+  "model": "sana",
+  "endpoint": "https://image.pollinations.ai/prompt/{prompt}?width=512&height=512&seed=42&model=sana",
+  "prompt": "medieval knight pixel art sprite, red cape, blue sword, game asset, plain background",
+  "seed": 42,
+  "requestedSize": [
+    512,
+    512
+  ],
+  "httpStatus": 200,
+  "contentTypeReturned": "image/jpeg",
+  "note": "Resposta veio JPEG; ai-generated.png foi re-codificado para PNG via PIL (mesmos pixels).",
+  "generationSeconds": 5.8,
+  "rawBytes": 28290,
+  "generatedFile": "ai-generated.png",
+  "generatedSize": [
+    512,
+    512
+  ],
+  "generatedBytes": 153979,
+  "colorsBefore": 25883,
+  "processedFile": "ai-processed.png",
+  "processedSize": [
+    64,
+    64
+  ],
+  "processedBytes": 3732,
+  "colorsAfter": 16,
+  "palette": [
+    "#220c11",
+    "#35333b",
+    "#5f626d",
+    "#4b4951",
+    "#a7adb5",
+    "#0e0408",
+    "#c53b46",
+    "#24232a",
+    "#641a25",
+    "#90949c",
+    "#656874",
+    "#6c6e7a",
+    "#850918",
+    "#794854",
+    "#95202c",
+    "#777a86"
+  ],
+  "processing": "PIL: recorte da faixa inferior de 8% (logo) + quadrado central + resize Lanczos 64x64; Node: photoToPixels (median cut + k-means, 16 cores, dither Floyd-Steinberg) de js/core/dither.js; PIL salva PNG.",
+  "cropBottomRows": 40,
+  "cropBox": [
+    20,
+    0,
+    492,
+    472
+  ],
+  "attempts": 1,
+  "rateLimitNote": "Plano gratuito ~1 imagem/45s por IP; HTTP 402 com Retry-After ao exceder. Nenhum retry foi necessário.",
+  "visualCheck": "Cavaleiro de armadura com capa vermelha em fundo cinza simples; logo 'pollinations.ai' visivel no canto inferior direito (removido no processado pelo recorte). Limites: modelo ignorou o estilo pixel art (render semi-realista) e a espada saiu curta/cinza, nao azul. Processado 64x64/16 cores continua legivel como sprite."
+}

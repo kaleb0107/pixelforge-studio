@@ -1,0 +1,146 @@
+{
+  "experiment": "Fase 2: Pixel Processing Engine (presets, artefatos/contorno, fundo, grade)",
+  "engine": "js/core/processing.js processImage (Node, sem dependencias)",
+  "sourceSize": [
+    256,
+    256
+  ],
+  "variants": {
+    "original": {
+      "width": 256,
+      "height": 256,
+      "exactColors": 2572,
+      "paletteSize": 0,
+      "transparentPercent": 0,
+      "timeMs": 0.1,
+      "stages": []
+    },
+    "8-bit": {
+      "width": 32,
+      "height": 32,
+      "exactColors": 82,
+      "paletteSize": 16,
+      "transparentPercent": 0,
+      "timeMs": 72.3,
+      "stages": [
+        "resize",
+        "alpha",
+        "adjust",
+        "quantize",
+        "dither",
+        "artifacts",
+        "outline"
+      ]
+    },
+    "16-bit": {
+      "width": 64,
+      "height": 64,
+      "exactColors": 204,
+      "paletteSize": 32,
+      "transparentPercent": 0,
+      "timeMs": 243.3,
+      "stages": [
+        "resize",
+        "alpha",
+        "adjust",
+        "quantize",
+        "dither",
+        "artifacts",
+        "outline"
+      ]
+    },
+    "32-bit": {
+      "width": 96,
+      "height": 96,
+      "exactColors": 298,
+      "paletteSize": 64,
+      "transparentPercent": 0,
+      "timeMs": 329,
+      "stages": [
+        "resize",
+        "alpha",
+        "adjust",
+        "quantize",
+        "dither",
+        "artifacts"
+      ]
+    },
+    "HD": {
+      "width": 192,
+      "height": 192,
+      "exactColors": 570,
+      "paletteSize": 128,
+      "transparentPercent": 0,
+      "timeMs": 705.4,
+      "stages": [
+        "resize",
+        "alpha",
+        "adjust",
+        "quantize",
+        "dither"
+      ]
+    },
+    "raw-128": {
+      "width": 128,
+      "height": 128,
+      "exactColors": 99,
+      "paletteSize": 28,
+      "transparentPercent": 63.62,
+      "timeMs": 114.1,
+      "stages": [
+        "resize",
+        "alpha",
+        "quantize",
+        "dither"
+      ]
+    },
+    "clean-128": {
+      "width": 128,
+      "height": 128,
+      "exactColors": 99,
+      "paletteSize": 29,
+      "transparentPercent": 61.52,
+      "timeMs": 78.4,
+      "stages": [
+        "resize",
+        "alpha",
+        "quantize",
+        "dither",
+        "artifacts",
+        "outline"
+      ]
+    },
+    "bg-removed": {
+      "width": 64,
+      "height": 64,
+      "exactColors": 54,
+      "paletteSize": 17,
+      "transparentPercent": 73.63,
+      "timeMs": 33,
+      "stages": [
+        "resize",
+        "removeBackground",
+        "alpha",
+        "quantize",
+        "dither",
+        "outline"
+      ]
+    }
+  },
+  "grid": {
+    "trueCell": 8,
+    "estimatedCell": 8,
+    "confidence": 0.871,
+    "score": 0.653,
+    "recoveryMeanAbsErrorPerChannel": 2.02,
+    "recoveryPixelsWithin16Percent": 100,
+    "sceneEstimateCell": 1
+  },
+  "notes": [
+    "Imagem sintetica local deterministica (seed fixa); tempos variam por maquina.",
+    "exactColors pode passar de paletteSize: ditherIntensity<1 mistura com o quantizado puro (cores intermediarias) e o contorno adiciona 1 cor.",
+    "RAW 128PX vs CLEAN 128PX: icone transparente com pontinhos isolados; mesma config, CLEAN liga artifacts (min 12) + outline. Na cena opaca essas etapas nao teriam onde agir.",
+    "BG REMOVED usa sprite proprio sobre fundo solido ruidoso (nao a cena principal).",
+    "Acima de 32 cores o refinamento k-means do median cut fica desligado por custo (ver extractPalette)."
+  ]
+}
