@@ -16,7 +16,7 @@ import {
 import { processImage, PROCESSING_PRESETS } from '../core/processing.js';
 import { createReference, promptFromReference, validateConsistency, paletteFromBuffer } from '../core/consistency.js';
 import { generateProceduralAnimation, validateFrames } from '../core/animation-assist.js';
-import { STYLES, styleById, normalizeHex, blendHex, rgbToHex, paletteToGPL, parseGPL, paletteToJSON, parsePaletteJSON } from '../core/color.js';
+import { STYLES, styleById, normalizeHex, rgbToHex, paletteToGPL, parseGPL, paletteToJSON, parsePaletteJSON } from '../core/color.js';
 import { floodFill } from '../core/floodfill.js';
 import { linePoints, rectPoints, ellipsePoints, brushPoints, symmetryPoints } from '../core/draw.js';
 import { spritesheetLayout, spritesheetMetadata } from '../core/spritesheet.js';
@@ -28,6 +28,7 @@ import { mountCinematic } from './cinematic.js';
 import { mountTilemap } from './tilemap.js';
 import { mountProTools } from './protools.js';
 import { mountGifImport } from './gif-import.js';
+import { mountColorPanel } from './color-panel.js';
 import { migrateFilm } from '../core/cinematic.js';
 import { serializeTilemap, deserializeTilemap } from '../core/tilemap.js';
 
@@ -60,6 +61,7 @@ const state = {
   version: 0, // invalida caches (onion, miniaturas)
   photo: null, // {bitmap, result}
   mounts: {}, // cinematic/tilemap/protools/gif (0.3.0)
+  colorPanel: null, // painel de cores (aba Cor)
 };
 
 const icon = (path) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
@@ -281,8 +283,22 @@ $('undo-btn').addEventListener('click', () => applyHistoryEntry(state.history.un
 $('redo-btn').addEventListener('click', () => applyHistoryEntry(state.history.redo(), 'redo'));
 
 // ---------- cor / paleta ----------
+// Cor atual (primary) e anterior (secondary) podem ser '#rrggbbaa':
+// normalizeHex cuida do RGB e o alpha é preservado aqui, para o
+// pincel/balde/dithering pintarem translúcido de verdade.
+function normalizeColor(hex) {
+  const text = String(hex ?? '').trim().toLowerCase();
+  const expanded = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/.test(text)
+    ? `#${[...text.slice(1)].map((c) => c + c).join('')}` : text;
+  // normalizeHex só entende #rrggbb: o alpha entra depois, pelo sufixo.
+  const base = normalizeHex(/^#[0-9a-f]{8}$/.test(expanded) ? expanded.slice(0, 7) : expanded);
+  if (!base) return null;
+  if (base.length === 9) return base.endsWith('ff') ? base.slice(0, 7) : base;
+  const alpha = /^#[0-9a-f]{6}([0-9a-f]{2})$/.exec(expanded)?.[1];
+  return alpha && alpha !== 'ff' ? base + alpha : base;
+}
 function setPrimary(hex, record = true) {
-  const normalized = normalizeHex(hex);
+  const normalized = normalizeColor(hex);
   if (!normalized) return;
   state.primary = normalized;
   if (record && state.project) {
@@ -294,18 +310,21 @@ function setPrimary(hex, record = true) {
   }
   updateColorUI();
 }
+function setSecondary(hex) {
+  const normalized = normalizeColor(hex);
+  if (!normalized) return;
+  state.secondary = normalized;
+  updateColorUI();
+}
 function updateColorUI() {
-  $('swatch-primary').style.background = state.primary;
-  $('swatch-secondary').style.background = state.secondary;
-  $('color-input').value = state.primary;
-  $('color2-input').value = state.secondary;
+  $('swatch-primary').style.setProperty('--c', state.primary);
+  $('swatch-secondary').style.setProperty('--c', state.secondary);
   document.querySelectorAll('#palette .swatch').forEach((el) => {
     el.classList.toggle('active', el.dataset.color === state.primary);
   });
+  state.colorPanel?.refresh();
   drawPatternPreview();
 }
-$('color-input').addEventListener('input', (e) => setPrimary(e.target.value));
-$('color2-input').addEventListener('input', (e) => { state.secondary = e.target.value; updateColorUI(); });
 function swapColors() {
   [state.primary, state.secondary] = [state.secondary, state.primary];
   updateColorUI();
@@ -316,15 +335,15 @@ $('swatch-secondary').addEventListener('click', swapColors);
 function swatchEl(color, title) {
   const b = document.createElement('button');
   b.type = 'button';
-  b.className = 'swatch';
+  b.className = 'swatch cp-checker';
   b.dataset.color = color;
-  b.style.background = color;
+  b.style.setProperty('--c', color);
   b.title = title || color;
+  b.setAttribute('aria-label', `Aplicar cor ${color}`);
   b.addEventListener('click', () => setPrimary(color));
   b.addEventListener('contextmenu', (e) => {
     e.preventDefault();
-    state.secondary = color;
-    updateColorUI();
+    setSecondary(color);
   });
   return b;
 }
@@ -359,7 +378,7 @@ $('palette-add').addEventListener('click', () => {
   }
 });
 $('palette-export-gpl').addEventListener('click', () =>
-  download(new Blob([paletteToGPL(state.project.palette, state.project.name)], { type: 'text/plain' }), `${slug(state.project.name)}.gpl`));
+  download(new Blob([paletteToGPL(state.project.palette.map((c) => c.slice(0, 7)), state.project.name)], { type: 'text/plain' }), `${slug(state.project.name)}.gpl`));
 $('palette-export-json').addEventListener('click', () =>
   download(new Blob([paletteToJSON(state.project.palette, state.project.name)], { type: 'application/json' }), `${slug(state.project.name)}-paleta.json`));
 $('palette-import').addEventListener('change', async (e) => {
@@ -374,6 +393,30 @@ $('palette-import').addEventListener('change', async (e) => {
   } catch (err) {
     alert(`Paleta não importada: ${err.message}`);
   }
+});
+state.colorPanel = mountColorPanel($('color-panel-root'), {
+  getPrimary: () => state.primary,
+  getSecondary: () => state.secondary,
+  setPrimary,
+  setSecondary,
+  swap: swapColors,
+  getPalette: () => state.project?.palette || [],
+  setPalette: (colors) => {
+    if (!state.project || !colors?.length) return;
+    state.project.palette = [...colors];
+    renderPalette();
+    scheduleAutosave();
+  },
+  addToPalette: (colors) => {
+    if (!state.project) return 0;
+    const fresh = colors.map(normalizeColor).filter((c) => c && !state.project.palette.includes(c));
+    if (fresh.length) {
+      state.project.palette.push(...fresh);
+      renderPalette();
+      scheduleAutosave();
+    }
+    return fresh.length;
+  },
 });
 $('brush-size').addEventListener('input', (e) => {
   state.brushSize = Number(e.target.value);
@@ -803,12 +846,48 @@ function inBounds(x, y) {
   const p = state.project;
   return x >= 0 && y >= 0 && x < p.width && y < p.height;
 }
-// Ferramentas de cor (blendHex/shade/lighten) só entendem #rrggbb:
-// célula com alpha entra pelo RGB e o alpha é recolocado depois
-// (shade/lighten) ou descartado na mistura do pincel (blendCellHex).
+// Ferramentas de cor (shade/lighten) só entendem #rrggbb: célula com
+// alpha entra pelo RGB e o alpha é recolocado depois. Já a mistura do
+// pincel (opacidade < 100%) compõe com alpha de verdade: a cor de cima
+// entra com alpha próprio × opacidade do pincel, sobre a de baixo.
 const rgbPart = (hex) => (hex && hex.length === 9 ? hex.slice(0, 7) : hex);
 const alphaSuffix = (hex) => (hex && hex.length === 9 ? hex.slice(7) : '');
-const blendCellHex = (bottom, top, alpha) => blendHex(rgbPart(bottom), top, alpha);
+const parseCell = (hex) => {
+  if (!hex) return null;
+  const n = parseInt(hex.slice(1, 7), 16);
+  return {
+    r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255,
+    a: hex.length === 9 ? parseInt(hex.slice(7, 9), 16) / 255 : 1,
+  };
+};
+function blendCellHex(bottom, top, brushAlpha) {
+  const t = parseCell(top);
+  if (!t) return bottom;
+  const ta = t.a * brushAlpha;
+  if (ta <= 0) return bottom;
+  const b = parseCell(bottom) || { r: 0, g: 0, b: 0, a: 0 };
+  const outA = ta + b.a * (1 - ta);
+  if (outA <= 0) return null;
+  const mix = (tc, bc) => (tc * ta + bc * b.a * (1 - ta)) / outA;
+  const hex = rgbToHex(mix(t.r, b.r), mix(t.g, b.g), mix(t.b, b.b));
+  if (outA >= 0.999) return hex;
+  return hex + Math.round(outA * 255).toString(16).padStart(2, '0');
+}
+function floodFillAlpha(cells, width, height, x, y, color) {
+  const target = cells[y * width + x] ?? null;
+  if (target === color) return;
+  const stack = [[x, y]];
+  const seen = new Uint8Array(width * height);
+  while (stack.length) {
+    const [cx, cy] = stack.pop();
+    if (cx < 0 || cy < 0 || cx >= width || cy >= height) continue;
+    const i = cy * width + cx;
+    if (seen[i] || (cells[i] ?? null) !== target) continue;
+    seen[i] = 1;
+    cells[i] = color;
+    stack.push([cx - 1, cy], [cx + 1, cy], [cx, cy - 1], [cx, cy + 1]);
+  }
+}
 function paintAt(x, y, color) {
   const p = state.project;
   const cells = activeCells();
@@ -867,8 +946,8 @@ function beginStroke(e, pos) {
     // Conta-gotas lê a composição (o que você vê), de cima para baixo.
     const cells = compositeFrame(p, p.activeFrame);
     if (inBounds(pos.x, pos.y) && cells[pos.y * p.width + pos.x]) {
-      // UI de cor não tem alpha: conta-gotas pega só o RGB.
-      setPrimary(rgbPart(cells[pos.y * p.width + pos.x]));
+      // Conta-gotas pega a cor inteira, alpha incluído (#rrggbbaa).
+      setPrimary(cells[pos.y * p.width + pos.x]);
     }
     stroke = null;
     return;
@@ -916,13 +995,21 @@ function beginStroke(e, pos) {
       || tool === 'shade' || tool === 'lighten') paintAt(pos.x, pos.y, state.primary);
   else if (tool === 'eraser') paintAt(pos.x, pos.y, null);
   else if (tool === 'outline') {
-    // Um clique = um contorno (arrastar não engrossa).
+    // Um clique = um contorno (arrastar não engrossa). outlineBuffer só
+    // entende #rrggbb: roda com o RGB e recoloca a cor com alpha.
     const cells = activeCells();
-    cells.splice(0, cells.length, ...outlineBuffer(cells, p.width, p.height, state.primary));
+    const outlined = outlineBuffer(cells, p.width, p.height, rgbPart(state.primary));
+    for (let i = 0; i < cells.length; i++) {
+      if (outlined[i] !== cells[i]) outlined[i] = state.primary;
+    }
+    cells.splice(0, cells.length, ...outlined);
     state.dirty = true;
   } else if (tool === 'bucket') {
     if (inBounds(pos.x, pos.y)) {
-      floodFill(activeCells(), p.width, p.height, pos.x, pos.y, state.primary);
+      // floodFill do núcleo rejeita #rrggbbaa; com alpha, preenchimento
+      // local por igualdade exata da célula (mesma regra 4-direções).
+      if (state.primary.length === 9) floodFillAlpha(activeCells(), p.width, p.height, pos.x, pos.y, state.primary);
+      else floodFill(activeCells(), p.width, p.height, pos.x, pos.y, state.primary);
       state.dirty = true;
     }
   }
@@ -1207,7 +1294,7 @@ function photoConfigFromUI() {
     artifacts: $('photo-artifacts').checked,
     outline: $('photo-outline').checked,
     outlineThickness: Math.max(1, Math.min(4, Number($('photo-outline-thickness').value) || 1)),
-    outlineColor: state.secondary,
+    outlineColor: state.secondary.slice(0, 7), // pipeline de foto: contorno opaco
     grid: $('photo-grid').checked ? 'auto' : false,
     palette: $('photo-palette-lock').checked ? [...state.project.palette] : null,
   };
