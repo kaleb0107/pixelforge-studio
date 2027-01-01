@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PixelForge Studio — pixel art e animação</title>
+<meta name="description" content="Estúdio open source de pixel art e animação no navegador. Editor, camadas, timeline, foto para pixel, spritesheet e GIF.">
+<link rel="stylesheet" href="css/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%2322262e'/%3E%3Crect x='2' y='2' width='5' height='5' fill='%23e8b44a'/%3E%3Crect x='9' y='2' width='5' height='5' fill='%233e7cb1'/%3E%3Crect x='2' y='9' width='5' height='5' fill='%234a9b57'/%3E%3Crect x='9' y='9' width='5' height='5' fill='%23c94a4a'/%3E%3C/svg%3E">
+</head>
+<body>
+
+<!-- ============ TELA INICIAL ============ -->
+<main id="home">
+  <header class="home-head">
+    <div class="logo" aria-hidden="true">
+      <svg viewBox="0 0 16 16" width="40" height="40"><rect x="1" y="1" width="6" height="6" fill="#e8b44a"/><rect x="9" y="1" width="6" height="6" fill="#3e7cb1"/><rect x="1" y="9" width="6" height="6" fill="#4a9b57"/><rect x="9" y="9" width="6" height="6" fill="#c94a4a"/></svg>
+    </div>
+    <div>
+      <h1>PixelForge Studio</h1>
+      <p>Pixel art e animação no navegador — grátis, open source, funciona no celular.</p>
+    </div>
+    <button id="home-theme" class="btn ghost" type="button">Tema claro</button>
+  </header>
+
+  <section id="resume-box" class="resume" hidden>
+    <div>
+      <strong>Projeto salvo automaticamente</strong>
+      <span id="resume-info"></span>
+    </div>
+    <div class="row">
+      <button id="resume-btn" class="btn primary" type="button">Continuar editando</button>
+      <button id="resume-discard" class="btn ghost" type="button">Descartar</button>
+    </div>
+  </section>
+
+  <h2 class="section-title">Novo projeto</h2>
+  <div class="mode-grid" id="mode-grid">
+    <button class="mode-card" type="button" data-mode="game-asset">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v4h3v10h-3v4H6v-4H3V7h3z" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="9" y="9" width="6" height="6" fill="currentColor"/></svg>
+      <strong>Game Asset</strong>
+      <span>Sprite para jogo — 64×64, paleta 16-bit, grade ligada. Exporta PNG e spritesheet.</span>
+    </button>
+    <button class="mode-card" type="button" data-mode="animation">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 5v14M16 5v14M3 10h5M3 15h5M16 10h5M16 15h5" stroke="currentColor" stroke-width="1.6"/></svg>
+      <strong>Animation</strong>
+      <span>Animação quadro a quadro — 48×48, 4 frames, onion skin e GIF animado.</span>
+    </button>
+    <button class="mode-card" type="button" data-mode="cinematic">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M2 15l6-5 5 4 4-3 5 4" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="17" cy="9.5" r="1.6" fill="currentColor"/></svg>
+      <strong>Cinematic</strong>
+      <span>Cena larga 256×144 com prévia de parallax entre camadas e câmera pan/zoom.</span>
+    </button>
+    <button class="mode-card" type="button" data-mode="free">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4 12h16M12 4v16" stroke="currentColor" stroke-width="1.2"/></svg>
+      <strong>Free Canvas</strong>
+      <span>Tela livre 128×128 para desenhar o que quiser, sem preset de jogo.</span>
+    </button>
+  </div>
+
+  <section class="custom-box">
+    <h3>Ou tamanho personalizado</h3>
+    <div class="row wrap">
+      <label>Largura <input id="custom-w" type="number" min="1" max="1024" value="64"></label>
+      <label>Altura <input id="custom-h" type="number" min="1" max="1024" value="64"></label>
+      <label>Estilo <select id="custom-style"></select></label>
+      <button id="custom-create" class="btn primary" type="button">Criar</button>
+      <label class="btn ghost file-btn">Abrir projeto JSON
+        <input id="home-open" type="file" accept=".json,application/json" hidden>
+      </label>
+    </div>
+    <p class="hint" id="home-error" role="alert"></p>
+  </section>
+
+  <footer class="home-foot">
+    <p>Fase 1: editor completo, camadas, animação, 20 estilos, foto→pixel, PNG/spritesheet/GIF/WebM e painel de IA para conectar seu próprio provedor. Sem conta, sem servidor: seu projeto fica no seu aparelho.</p>
+  </footer>
+</main>
+
+<!-- ============ EDITOR ============ -->
+<div id="editor" hidden>
+  <header class="topbar">
+    <button id="back-home" class="btn ghost" type="button" title="Voltar à tela inicial">Início</button>
+    <input id="project-name" type="text" value="Sem título" aria-label="Nome do projeto">
+    <span id="autosave-status" class="autosave" title="Salvamento automático neste aparelho">—</span>
+    <div class="spacer"></div>
+    <button id="undo-btn" class="btn ghost" type="button" title="Desfazer (Ctrl+Z)">Desfazer</button>
+    <button id="redo-btn" class="btn ghost" type="button" title="Refazer (Ctrl+Shift+Z)">Refazer</button>
+    <button id="save-btn" class="btn" type="button">Salvar projeto</button>
+    <label class="btn ghost file-btn">Abrir<input id="open-file" type="file" accept=".json,application/json" hidden></label>
+    <button id="theme-btn" class="btn ghost" type="button">Tema</button>
+  </header>
+
+  <div class="workarea">
+    <nav id="toolbar" aria-label="Ferramentas"></nav>
+
+    <section class="stage-wrap" id="stage-wrap">
+      <canvas id="stage" aria-label="Área de desenho"></canvas>
+      <div class="stage-bar">
+        <button id="zoom-out" class="btn ghost small" type="button" title="Diminuir zoom">−</button>
+        <span id="zoom-label">100%</span>
+        <button id="zoom-in" class="btn ghost small" type="button" title="Aumentar zoom">+</button>
+        <button id="zoom-fit" class="btn ghost small" type="button">Ajustar</button>
+        <label class="check"><input id="grid-toggle" type="checkbox" checked> Grade</label>
+        <span id="cursor-pos" class="cursor-pos"></span>
+      </div>
+    </section>
+
+    <aside id="side-panel">
+      <div class="tabs" role="tablist">
+        <button type="button" data-tab="color" class="tab active">Cor</button>
+        <button type="button" data-tab="layers" class="tab">Camadas</button>
+        <button type="button" data-tab="photo" class="tab">Foto</button>
+        <button type="button" data-tab="ai" class="tab">IA</button>
+        <button type="button" data-tab="export" class="tab">Exportar</button>
+        <button type="button" data-tab="cine" class="tab">Cine</button>
+      </div>
+
+      <section class="tab-page" data-page="color">
+        <div class="color-current">
+          <button id="swatch-primary" class="big-swatch" type="button" title="Cor principal (clique para trocar com a secundária)"></button>
+          <button id="swatch-secondary" class="big-swatch secondary" type="button" title="Cor secundária"></button>
+          <div>
+            <label>Principal <input id="color-input" type="color" value="#e8b44a"></label>
+            <label>Secundária <input id="color2-input" type="color" value="#1a1c2c"></label>
+          </div>
+        </div>
+        <label class="field">Estilo / paleta
+          <select id="style-select"></select>
+        </label>
+        <p class="hint" id="style-info"></p>
+        <div id="palette" class="palette" aria-label="Paleta de cores"></div>
+        <div class="row wrap">
+          <button id="palette-add" class="btn small" type="button">Adicionar cor atual</button>
+          <button id="palette-export-gpl" class="btn small ghost" type="button">Exportar GPL</button>
+          <button id="palette-export-json" class="btn small ghost" type="button">Exportar JSON</button>
+          <label class="btn small ghost file-btn">Importar paleta
+            <input id="palette-import" type="file" accept=".gpl,.json" hidden>
+          </label>
+        </div>
+        <h4>Histórico de cores</h4>
+        <div id="color-history" class="palette small-pal"></div>
+        <h4>Pincel</h4>
+        <label class="field">Tamanho <span id="brush-size-label">1</span>
+          <input id="brush-size" type="range" min="1" max="16" value="1">
+        </label>
+        <label class="field">Opacidade do pincel <span id="brush-opacity-label">100%</span>
+          <input id="brush-opacity" type="range" min="10" max="100" value="100">
+        </label>
+        <div class="row wrap">
+          <label class="check"><input id="sym-h" type="checkbox"> Simetria horizontal</label>
+          <label class="check"><input id="sym-v" type="checkbox"> Simetria vertical</label>
+        </div>
+        <p class="hint">Atalhos: B pincel · E borracha · L linha · R retângulo · O elipse · G balde · I conta-gotas · M seleção · H mover tela · X trocar cores · [ ] tamanho · Ctrl+Z desfazer.</p>
+      </section>
+
+      <section class="tab-page" data-page="layers" hidden>
+        <div class="row wrap">
+          <button id="layer-add" class="btn small" type="button">Nova camada</button>
+          <button id="layer-dup" class="btn small ghost" type="button">Duplicar</button>
+          <button id="layer-merge" class="btn small ghost" type="button">Mesclar p/ baixo</button>
+          <button id="layer-del" class="btn small ghost danger" type="button">Excluir</button>
+        </div>
+        <div id="layer-list" class="layer-list"></div>
+        <p class="hint">Camadas são compartilhadas entre os frames: criar, excluir ou reordenar vale para a animação inteira. Desenhar muda só o frame atual.</p>
+      </section>
+
+      <section class="tab-page" data-page="photo" hidden>
+        <p class="hint">Transforma uma foto em pixel art de verdade: reduz, quantiza as cores (median cut + k-means) e aplica dithering no seu aparelho.</p>
+        <label class="btn file-btn">Escolher imagem
+          <input id="photo-file" type="file" accept="image/*" hidden>
+        </label>
+        <div id="photo-controls" hidden>
+          <canvas id="photo-preview" width="192" height="192"></canvas>
+          <div class="row">
+            <label>Largura <input id="photo-w" type="number" min="4" max="512"></label>
+            <label>Altura <input id="photo-h" type="number" min="4" max="512"></label>
+          </div>
+          <label class="field">Número de cores <span id="photo-colors-label">16</span>
+            <input id="photo-colors" type="range" min="2" max="64" value="16">
+          </label>
+          <label class="field">Dithering
+            <select id="photo-dither">
+              <option value="floyd">Floyd–Steinberg</option>
+              <option value="bayer">Bayer (ordenado)</option>
+              <option value="atkinson">Atkinson</option>
+              <option value="none">Nenhum</option>
+            </select>
+          </label>
+          <label class="field">Contraste <span id="photo-contrast-label">0</span>
+            <input id="photo-contrast" type="range" min="-80" max="80" value="0">
+          </label>
+          <label class="field">Saturação <span id="photo-sat-label">0</span>
+            <input id="photo-sat" type="range" min="-100" max="100" value="0">
+          </label>
+          <label class="check"><input id="photo-refine" type="checkbox" checked> Refinamento k-means (preserva cores minoritárias; desligue se uma cor dominante ficar deslocada)</label>
+          <label class="check"><input id="photo-outline" type="checkbox"> Contorno escuro nas bordas</label>
+          <p class="hint">Atkinson tende a escurecer a imagem (característica do algoritmo). Transparência é binarizada: pixel semitransparente vira opaco ou transparente.</p>
+          <label class="check"><input id="photo-use-palette" type="checkbox"> Usar paleta do estilo atual</label>
+          <label class="check"><input id="photo-resize" type="checkbox"> Redimensionar o projeto para o tamanho da foto</label>
+          <button id="photo-apply" class="btn primary" type="button">Aplicar como nova camada</button>
+          <p class="hint" id="photo-status"></p>
+        </div>
+      </section>
+
+      <section class="tab-page" data-page="ai" hidden>
+        <p class="hint">Conecte <strong>seu</strong> provedor compatível com a API da OpenAI (endpoint <code>/images/generations</code>). Sem provedor configurado, nada é gerado — o PixelForge não simula IA.</p>
+        <p id="ai-status" class="ai-status" role="status">Nenhum modelo conectado.</p>
+        <label class="field">Endpoint base (ex.: https://api.openai.com/v1)
+          <input id="ai-endpoint" type="url" placeholder="https://…/v1" autocomplete="off">
+        </label>
+        <label class="field">Modelo
+          <input id="ai-model" type="text" placeholder="nome do modelo de imagem" autocomplete="off">
+        </label>
+        <label class="field">Chave de API (fica só neste aparelho)
+          <input id="ai-key" type="password" placeholder="sk-…" autocomplete="off">
+        </label>
+        <div class="row">
+          <button id="ai-save" class="btn small" type="button">Salvar configuração</button>
+          <button id="ai-clear" class="btn small ghost danger" type="button">Apagar chave</button>
+        </div>
+        <label class="field">Prompt
+          <textarea id="ai-prompt" rows="3" placeholder="um cavaleiro pixel art, fundo transparente…"></textarea>
+        </label>
+        <label class="field">Tamanho pedido ao provedor
+          <select id="ai-size">
+            <option>1024x1024</option><option>512x512</option><option>256x256</option>
+          </select>
+        </label>
+        <button id="ai-generate" class="btn primary" type="button" disabled>Gerar e converter para pixel</button>
+        <p class="hint">A imagem gerada passa pela mesma conversão foto→pixel (aba Foto) e entra como nova camada. Erros do provedor são mostrados como vieram.</p>
+      </section>
+
+      <section class="tab-page" data-page="export" hidden>
+        <h4>PNG (frame atual)</h4>
+        <div class="row">
+          <label>Escala <input id="export-png-scale" type="number" min="1" max="32" value="8"></label>
+          <button id="export-png" class="btn small" type="button">Baixar PNG</button>
+        </div>
+        <h4>Spritesheet (todos os frames)</h4>
+        <div class="row wrap">
+          <label>Colunas <input id="sheet-cols" type="number" min="1" max="64" value="4"></label>
+          <label>Espaçamento <input id="sheet-spacing" type="number" min="0" max="64" value="0"></label>
+          <label>Borda <input id="sheet-padding" type="number" min="0" max="64" value="0"></label>
+          <label>Escala <input id="sheet-scale" type="number" min="1" max="16" value="1"></label>
+        </div>
+        <div class="row">
+          <button id="export-sheet" class="btn small" type="button">Baixar spritesheet PNG + JSON</button>
+        </div>
+        <h4>Animação</h4>
+        <div class="row wrap">
+          <label>Escala GIF <input id="gif-scale" type="number" min="1" max="16" value="4"></label>
+          <button id="export-gif" class="btn small" type="button">Baixar GIF animado</button>
+          <button id="export-webm" class="btn small ghost" type="button" hidden>Baixar WebM</button>
+        </div>
+        <p class="hint" id="export-status"></p>
+      </section>
+
+      <section class="tab-page" data-page="cine" hidden>
+        <p class="hint">Prévia cinematográfica mínima e real: as camadas ganham profundidade pela ordem da pilha (fundo anda menos) e a câmera faz pan/zoom sobre a animação. Timeline de vídeo completa é fase futura — aqui nada finge ser o que não é.</p>
+        <canvas id="cine-canvas" width="320" height="180"></canvas>
+        <label class="field">Parallax <span id="cine-parallax-label">50%</span>
+          <input id="cine-parallax" type="range" min="0" max="100" value="50">
+        </label>
+        <label class="field">Zoom da câmera <span id="cine-zoom-label">120%</span>
+          <input id="cine-zoom" type="range" min="100" max="250" value="120">
+        </label>
+        <div class="row">
+          <button id="cine-play" class="btn small" type="button">Reproduzir câmera</button>
+        </div>
+      </section>
+    </aside>
+  </div>
+
+  <footer class="timeline">
+    <div class="timeline-controls">
+      <button id="play-btn" class="btn small primary" type="button">Reproduzir</button>
+      <label class="check"><input id="loop-toggle" type="checkbox" checked> Loop</label>
+      <label class="check"><input id="onion-toggle" type="checkbox" checked> Onion skin</label>
+      <label>FPS <input id="fps-input" type="number" min="1" max="60" value="8"></label>
+      <label>Duração do frame (ms) <input id="frame-duration" type="number" min="10" max="10000" step="10" value="125"></label>
+    </div>
+    <div id="frame-strip" class="frame-strip" aria-label="Frames da animação"></div>
+    <div class="timeline-actions">
+      <button id="frame-add" class="btn small" type="button">+ Frame</button>
+      <button id="frame-dup" class="btn small ghost" type="button">Duplicar</button>
+      <button id="frame-left" class="btn small ghost" type="button" title="Mover frame para a esquerda">←</button>
+      <button id="frame-right" class="btn small ghost" type="button" title="Mover frame para a direita">→</button>
+      <button id="frame-del" class="btn small ghost danger" type="button">Excluir</button>
+    </div>
+  </footer>
+
+  <nav id="mobile-bar" aria-label="Painéis">
+    <button type="button" data-open="tools">Ferramentas</button>
+    <button type="button" data-open="color">Cor</button>
+    <button type="button" data-open="layers">Camadas</button>
+    <button type="button" data-open="photo">Foto</button>
+    <button type="button" data-open="export">Exportar</button>
+  </nav>
+</div>
+
+<script type="module" src="js/ui/editor.js"></script>
+</body>
+</html>
