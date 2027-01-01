@@ -1,0 +1,256 @@
+{
+  "version": "0.3.0",
+  "note": "Medianas em ms por chamada; variância entre execuções existe — comparar ordens de grandeza, não casas decimais.",
+  "environment": {
+    "node": "v24.22.1",
+    "platform": "linux",
+    "arch": "x64",
+    "recordedAt": "2027-01-01T18:58:15.382Z"
+  },
+  "before": [
+    {
+      "id": "composite-128x128-6layers-8frames-cold",
+      "label": "composite 128x128, 6 camadas, 8 frames (frio)",
+      "medianMs": 238.328,
+      "minMs": 224.616,
+      "maxMs": 421.478,
+      "samples": 5,
+      "innerIterations": 1
+    },
+    {
+      "id": "composite-128x128-repeat-x10",
+      "label": "composite 128x128 repetido x10 (sem mudança)",
+      "medianMs": 247.187,
+      "minMs": 243.874,
+      "maxMs": 249.782,
+      "samples": 5,
+      "innerIterations": 1
+    },
+    {
+      "id": "composite-256x256-6layers-4frames-cold",
+      "label": "composite 256x256, 6 camadas, 4 frames (frio)",
+      "medianMs": 545.716,
+      "minMs": 422.248,
+      "maxMs": 744.331,
+      "samples": 5,
+      "innerIterations": 1
+    },
+    {
+      "id": "composite-256x256-repeat-x5",
+      "label": "composite 256x256 repetido x5 (sem mudança)",
+      "medianMs": 594.123,
+      "minMs": 558.759,
+      "maxMs": 701.529,
+      "samples": 5,
+      "innerIterations": 1
+    },
+    {
+      "id": "quantize-dither-photo-256x256-32colors-floyd",
+      "label": "quantize+dither foto sintética 256x256, 32 cores, Floyd",
+      "medianMs": 524.411,
+      "minMs": 499.495,
+      "maxMs": 608.17,
+      "samples": 5,
+      "innerIterations": 1
+    },
+    {
+      "id": "floodfill-256x256",
+      "label": "flood fill 256x256 (região grande)",
+      "medianMs": 20.511,
+      "minMs": 11.728,
+      "maxMs": 40.754,
+      "samples": 9,
+      "innerIterations": 5
+    },
+    {
+      "id": "processing-pipeline-512x512-to-128-32colors",
+      "label": "pipeline processing 512x512 -> 128, 32 cores, Floyd",
+      "medianMs": 218.954,
+      "minMs": 189.295,
+      "maxMs": 231.239,
+      "samples": 5,
+      "innerIterations": 1
+    },
+    {
+      "id": "gif-encode-64x64-12frames-scale2",
+      "label": "GIF encode 64x64, 12 frames, escala 2",
+      "medianMs": 5327.606,
+      "minMs": 4969.731,
+      "maxMs": 6287.605,
+      "samples": 9,
+      "innerIterations": 2
+    },
+    {
+      "id": "serialize-deserialize-128x128-6layers-8frames",
+      "label": "serialize+deserialize 128x128, 6 camadas, 8 frames",
+      "medianMs": 307.03,
+      "minMs": 289.144,
+      "maxMs": 394.681,
+      "samples": 5,
+      "innerIterations": 1
+    },
+    {
+      "id": "deserialize-128x128-6layers-8frames",
+      "label": "deserialize 128x128, 6 camadas, 8 frames",
+      "medianMs": 351.116,
+      "minMs": 291.316,
+      "maxMs": 742.608,
+      "samples": 5,
+      "innerIterations": 1
+    }
+  ],
+  "after": [
+    {
+      "id": "composite-128x128-6layers-8frames-cold",
+      "label": "composite 128x128, 6 camadas, 8 frames (frio)",
+      "medianMs": 67.033,
+      "minMs": 33.74,
+      "maxMs": 83.785,
+      "samples": 5,
+      "innerIterations": 1
+    },
+    {
+      "id": "composite-128x128-repeat-x10",
+      "label": "composite 128x128 repetido x10 (sem mudança)",
+      "medianMs": 21.877,
+      "minMs": 20.254,
+      "maxMs": 23.311,
+      "samples": 5,
+      "innerIterations": 1
+    },
+    {
+      "id": "composite-256x256-6layers-4frames-cold",
+      "label": "composite 256x256, 6 camadas, 4 frames (frio)",
+      "medianMs": 92.911,
+      "minMs": 87.776,
+      "maxMs": 134.697,
+      "samples": 5,
+      "innerIterations": 1
+    },
+    {
+      "id": "composite-256x256-repeat-x5",
+      "label": "composite 256x256 repetido x5 (sem mudança)",
+      "medianMs": 42.338,
+      "minMs": 40.598,
+      "maxMs": 61.865,
+      "samples": 5,
+      "innerIterations": 1
+    },
+    {
+      "id": "quantize-dither-photo-256x256-32colors-floyd",
+      "label": "quantize+dither foto sintética 256x256, 32 cores, Floyd",
+      "medianMs": 580.822,
+      "minMs": 537.653,
+      "maxMs": 681.765,
+      "samples": 5,
+      "innerIterations": 1
+    },
+    {
+      "id": "floodfill-256x256",
+      "label": "flood fill 256x256 (região grande)",
+      "medianMs": 12.7,
+      "minMs": 11.161,
+      "maxMs": 138.154,
+      "samples": 9,
+      "innerIterations": 5
+    },
+    {
+      "id": "processing-pipeline-512x512-to-128-32colors",
+      "label": "pipeline processing 512x512 -> 128, 32 cores, Floyd",
+      "medianMs": 216.663,
+      "minMs": 199.905,
+      "maxMs": 296.011,
+      "samples": 5,
+      "innerIterations": 1
+    },
+    {
+      "id": "gif-encode-64x64-12frames-scale2",
+      "label": "GIF encode 64x64, 12 frames, escala 2",
+      "medianMs": 5287.441,
+      "minMs": 5210.939,
+      "maxMs": 5759.022,
+      "samples": 9,
+      "innerIterations": 2
+    },
+    {
+      "id": "serialize-deserialize-128x128-6layers-8frames",
+      "label": "serialize+deserialize 128x128, 6 camadas, 8 frames",
+      "medianMs": 127.878,
+      "minMs": 122.273,
+      "maxMs": 154.681,
+      "samples": 5,
+      "innerIterations": 1
+    },
+    {
+      "id": "deserialize-128x128-6layers-8frames",
+      "label": "deserialize 128x128, 6 camadas, 8 frames",
+      "medianMs": 83.131,
+      "minMs": 79.878,
+      "maxMs": 108.251,
+      "samples": 5,
+      "innerIterations": 1
+    }
+  ],
+  "speedup": [
+    {
+      "id": "composite-128x128-6layers-8frames-cold",
+      "beforeMs": 238.328,
+      "afterMs": 67.033,
+      "ratio": 3.56
+    },
+    {
+      "id": "composite-128x128-repeat-x10",
+      "beforeMs": 247.187,
+      "afterMs": 21.877,
+      "ratio": 11.3
+    },
+    {
+      "id": "composite-256x256-6layers-4frames-cold",
+      "beforeMs": 545.716,
+      "afterMs": 92.911,
+      "ratio": 5.87
+    },
+    {
+      "id": "composite-256x256-repeat-x5",
+      "beforeMs": 594.123,
+      "afterMs": 42.338,
+      "ratio": 14.03
+    },
+    {
+      "id": "quantize-dither-photo-256x256-32colors-floyd",
+      "beforeMs": 524.411,
+      "afterMs": 580.822,
+      "ratio": 0.9
+    },
+    {
+      "id": "floodfill-256x256",
+      "beforeMs": 20.511,
+      "afterMs": 12.7,
+      "ratio": 1.62
+    },
+    {
+      "id": "processing-pipeline-512x512-to-128-32colors",
+      "beforeMs": 218.954,
+      "afterMs": 216.663,
+      "ratio": 1.01
+    },
+    {
+      "id": "gif-encode-64x64-12frames-scale2",
+      "beforeMs": 5327.606,
+      "afterMs": 5287.441,
+      "ratio": 1.01
+    },
+    {
+      "id": "serialize-deserialize-128x128-6layers-8frames",
+      "beforeMs": 307.03,
+      "afterMs": 127.878,
+      "ratio": 2.4
+    },
+    {
+      "id": "deserialize-128x128-6layers-8frames",
+      "beforeMs": 351.116,
+      "afterMs": 83.131,
+      "ratio": 4.22
+    }
+  ]
+}
