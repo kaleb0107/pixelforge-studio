@@ -5,16 +5,24 @@ import {
   createProject, serializeProject, deserializeProject, addLayer, deleteLayer,
   duplicateLayer, moveLayer, mergeLayerDown, addFrame, duplicateFrame,
   deleteFrame, moveFrame, compositeFrame, resizeProject, emptyCells,
+  addGroup, deleteGroup, updateGroup, assignLayerToGroup, getGroup, uid,
 } from '../core/project.js';
-import { STYLES, styleById, normalizeHex, blendHex, paletteToGPL, parseGPL, paletteToJSON, parsePaletteJSON } from '../core/color.js';
+import {
+  flipBuffer, rotateSelection, lassoMask, moveSelection, patternAt, PATTERNS,
+  outlineBuffer, shadeColor, lightenColor, serializeSelection, pasteClipboard,
+  scaleBufferNearest, cropBuffer, maskFromRect, selectionBounds,
+} from '../core/transform.js';
+import { processImage, PROCESSING_PRESETS } from '../core/processing.js';
+import { createReference, promptFromReference, validateConsistency, paletteFromBuffer } from '../core/consistency.js';
+import { generateProceduralAnimation, validateFrames } from '../core/animation-assist.js';
+import { STYLES, styleById, normalizeHex, blendHex, rgbToHex, paletteToGPL, parseGPL, paletteToJSON, parsePaletteJSON } from '../core/color.js';
 import { floodFill } from '../core/floodfill.js';
 import { linePoints, rectPoints, ellipsePoints, brushPoints, symmetryPoints } from '../core/draw.js';
 import { spritesheetLayout, spritesheetMetadata } from '../core/spritesheet.js';
 import { encodeGIF } from '../core/gif.js';
-import { photoToPixels } from '../core/dither.js';
 import { History, makePixelPatch, applyRect } from '../core/history.js';
 import { saveAutosave, loadAutosave, clearAutosave, loadAiConfig, saveAiConfig, clearAiConfig } from './storage.js';
-import { aiConfigProblem, generateImage } from './ai.js';
+import { aiConfigProblem, generateImage, POLLINATIONS_INFO } from './ai.js';
 
 const $ = (id) => document.getElementById(id);
 const MODES = {
@@ -35,7 +43,12 @@ const state = {
   history: new History(),
   playing: false,
   playTimer: null,
-  selection: null, // {x,y,w,h}
+  selection: null, // {x,y,w,h} caixa da seleção
+  selectionMask: null, // Array<boolean> w*h (laço/retângulo) ou null
+  clipboard: null, // {width,height,pixels} interno da seleção
+  pattern: 'xadrez',
+  aiRawPrompt: false, // prompt veio de referência (já tem diretivas)
+  aiLastSeed: null,
   dirty: true,
   version: 0, // invalida caches (onion, miniaturas)
   photo: null, // {bitmap, result}
@@ -54,6 +67,11 @@ const TOOLS = [
   { id: 'ellipse-fill', label: 'Elipse preenchida (Shift+O)', svg: icon('<ellipse cx="12" cy="12" rx="9" ry="6" fill="currentColor"/>') },
   { id: 'bucket', label: 'Balde de tinta (G)', svg: icon('<path d="M5 11l7-7 7 7-7 7z"/><path d="M19 15c1.5 2 1.5 4 0 5-1.5-1-1.5-3 0-5z"/>') },
   { id: 'picker', label: 'Conta-gotas (I)', svg: icon('<path d="M14 4l6 6-9 9H5v-6z"/><path d="M12 6l6 6"/>') },
+  { id: 'pattern', label: 'Pincel de padrão (P) — só pinta onde o padrão manda; botão direito = cor secundária', svg: icon('<rect x="3" y="3" width="8" height="8" fill="currentColor"/><rect x="13" y="3" width="8" height="8"/><rect x="3" y="13" width="8" height="8"/><rect x="13" y="13" width="8" height="8" fill="currentColor"/>') },
+  { id: 'outline', label: 'Contorno (C) — clique aplica contorno da cor primária ao redor do desenho da camada', svg: icon('<rect x="7" y="7" width="10" height="10" fill="currentColor"/><path d="M4 4h16v16H4z" stroke-dasharray="3 2"/>') },
+  { id: 'shade', label: 'Escurecer (J) — 1 passo por pixel por traço', svg: icon('<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>') },
+  { id: 'lighten', label: 'Clarear (Shift+J) — 1 passo por pixel por traço', svg: icon('<circle cx="12" cy="12" r="5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.5 4.5l2 2M17.5 17.5l2 2M19.5 4.5l-2 2M6.5 17.5l-2 2"/>') },
+  { id: 'lasso', label: 'Laço (Shift+L) — desenhe o polígono; arrastar dentro move a seleção', svg: icon('<path d="M12 3a7 6 0 1 0 7 6c0 2-1 3-3 3l-4 1-1 5" stroke-dasharray="3 2"/><circle cx="11" cy="21" r="1.6"/>') },
   { id: 'select', label: 'Seleção e mover (M)', svg: icon('<rect x="4" y="4" width="16" height="16" stroke-dasharray="4 3"/><path d="M12 8v8M8 12h8"/>') },
   { id: 'pan', label: 'Mover tela (H ou espaço)', svg: icon('<path d="M12 3v18M3 12h18M12 3l-3 3m3-3l3 3M12 21l-3-3m3 3l3-3M3 12l3-3m-3 3l3 3M21 12l-3-3m3 3l-3 3"/>') },
 ];
@@ -93,7 +111,7 @@ function scheduleAutosave() {
 async function flushAutosave() {
   if (!state.project) return;
   await saveAutosave(serializeProject(state.project));
-  $('autosave-status').textContent = `Salvo no aparelho ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+  $('autosave-status').textContent = `Salvo ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
 }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden' && state.project) flushAutosave();
@@ -201,9 +219,11 @@ function openEditor(project) {
   state.project = project;
   state.history.clear();
   state.selection = null;
+  state.selectionMask = null;
   $('home').hidden = true;
   $('editor').hidden = false;
   syncControlsFromProject();
+  $('ai-style').value = project.styleId;
   renderLayers();
   renderTimeline();
   renderPalette();
@@ -227,6 +247,11 @@ function syncControlsFromProject() {
   state.brushSize = p.settings.brushSize || 1;
   $('brush-size').value = state.brushSize;
   $('brush-size-label').textContent = state.brushSize;
+  $('canvas-w').value = p.width;
+  $('canvas-h').value = p.height;
+  renderGroups();
+  renderReferences();
+  updateSelectionInfo();
   const style = styleById(p.styleId);
   $('style-info').textContent = `${style.name}: tamanho sugerido ${style.width}×${style.height}, dithering ${style.dither}, pincel ${style.brush}. Trocar o estilo troca a paleta (o desenho não muda).`;
   updateColorUI();
@@ -269,6 +294,7 @@ function updateColorUI() {
   document.querySelectorAll('#palette .swatch').forEach((el) => {
     el.classList.toggle('active', el.dataset.color === state.primary);
   });
+  drawPatternPreview();
 }
 $('color-input').addEventListener('input', (e) => setPrimary(e.target.value));
 $('color2-input').addEventListener('input', (e) => { state.secondary = e.target.value; updateColorUI(); });
@@ -350,6 +376,26 @@ $('brush-opacity').addEventListener('input', (e) => {
   state.brushOpacity = Number(e.target.value) / 100;
   $('brush-opacity-label').textContent = `${e.target.value}%`;
 });
+function drawPatternPreview() {
+  const canvas = $('pattern-preview');
+  const ctx = canvas.getContext('2d');
+  const pat = PATTERNS[state.pattern];
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (!pat) return;
+  const cell = Math.floor(32 / Math.max(pat.width, pat.height)) || 4;
+  ctx.fillStyle = state.primary;
+  for (let y = 0; y * cell < 32; y++) {
+    for (let x = 0; x * cell < 32; x++) {
+      if (patternAt(state.pattern, x, y)) ctx.fillRect(x * cell, y * cell, cell, cell);
+    }
+  }
+}
+drawPatternPreview();
+$('pattern-select').addEventListener('change', (e) => {
+  state.pattern = e.target.value;
+  drawPatternPreview();
+  setTool('pattern');
+});
 $('sym-h').addEventListener('change', (e) => { state.project.settings.symmetryH = e.target.checked; scheduleAutosave(); });
 $('sym-v').addEventListener('change', (e) => { state.project.settings.symmetryV = e.target.checked; scheduleAutosave(); });
 
@@ -358,6 +404,7 @@ function switchTab(name) {
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === name));
   document.querySelectorAll('.tab-page').forEach((pg) => { pg.hidden = pg.dataset.page !== name; });
   if (name === 'cine') drawCine(0);
+  if (name === 'studio' && state.project) { renderGroups(); renderReferences(); updateSelectionInfo(); }
 }
 document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => switchTab(t.dataset.tab)));
 document.querySelectorAll('#mobile-bar button').forEach((btn) => {
@@ -435,9 +482,19 @@ function renderLayers() {
     row.addEventListener('click', (e) => {
       if (e.target === row) { p.activeLayerId = layer.id; renderLayers(); }
     });
-    row.append(eye, lock, name, opacity, up, down);
+    const group = getGroup(p, layer.groupId);
+    if (group) {
+      const chip = document.createElement('span');
+      chip.className = 'layer-group-chip';
+      chip.textContent = group.name;
+      chip.title = `Grupo: ${group.name}`;
+      row.append(eye, lock, name, chip, opacity, up, down);
+    } else {
+      row.append(eye, lock, name, opacity, up, down);
+    }
     list.appendChild(row);
   }
+  renderGroups();
 }
 $('layer-add').addEventListener('click', () => structuralChange(() => { addLayer(state.project); return true; }));
 $('layer-dup').addEventListener('click', () => structuralChange(() => Boolean(duplicateLayer(state.project, state.project.activeLayerId))));
@@ -593,6 +650,7 @@ function drawCells(ctx, cells, width, height, alpha = 1, tint = null) {
   ctx.globalAlpha = 1;
 }
 let shapePreview = null; // {points, color}
+let lassoPreview = null; // [[x,y],...] em coordenadas do canvas (float)
 function renderStage() {
   const p = state.project;
   if (!p || $('editor').hidden) return;
@@ -636,8 +694,10 @@ function renderStage() {
   const frame = p.frames[p.activeFrame];
   for (const layer of p.layers) {
     if (!layer.visible) continue;
+    const group = getGroup(p, layer.groupId);
+    if (group && group.visible === false) continue;
     const cells = frame.cells[layer.id];
-    if (cells) drawCells(ctx, cells, p.width, p.height, layer.opacity);
+    if (cells) drawCells(ctx, cells, p.width, p.height, layer.opacity * (group ? group.opacity : 1));
   }
   if (shapePreview) {
     for (const [x, y, color] of shapePreview.points) {
@@ -655,12 +715,33 @@ function renderStage() {
     for (let y = 0; y <= p.height; y++) { ctx.moveTo(ox, oy + y * scale + 0.5); ctx.lineTo(ox + p.width * scale, oy + y * scale + 0.5); }
     ctx.stroke();
   }
+  if (state.selectionMask) {
+    ctx.fillStyle = 'rgba(232,180,74,0.28)';
+    for (let y = 0; y < p.height; y++) {
+      for (let x = 0; x < p.width; x++) {
+        if (state.selectionMask[y * p.width + x]) ctx.fillRect(ox + x * scale, oy + y * scale, scale, scale);
+      }
+    }
+  }
   if (state.selection) {
     const s = state.selection;
     ctx.strokeStyle = '#e8b44a';
     ctx.setLineDash([5, 4]);
     ctx.lineWidth = 1.5;
     ctx.strokeRect(ox + s.x * scale, oy + s.y * scale, s.w * scale, s.h * scale);
+    ctx.setLineDash([]);
+  }
+  if (lassoPreview && lassoPreview.length > 1) {
+    ctx.strokeStyle = '#e8b44a';
+    ctx.setLineDash([4, 3]);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    lassoPreview.forEach(([px, py], i) => {
+      const cx = ox + px * scale, cy = oy + py * scale;
+      if (i === 0) ctx.moveTo(cx, cy); else ctx.lineTo(cx, cy);
+    });
+    ctx.closePath();
+    ctx.stroke();
     ctx.setLineDash([]);
   }
 }
@@ -699,7 +780,19 @@ function paintAt(x, y, color) {
   for (const [px, py] of pts) {
     if (!inBounds(px, py)) continue;
     const i = py * p.width + px;
-    if (state.tool === 'dither') {
+    if (state.tool === 'pattern') {
+      // Só pinta onde o padrão manda (coordenadas globais: sem costura).
+      if (!patternAt(state.pattern, px, py)) continue;
+      if (stroke.visited.has(i)) continue;
+      stroke.visited.add(i);
+      const c = stroke.button === 2 ? state.secondary : state.primary;
+      cells[i] = state.brushOpacity >= 1 ? c : blendHex(cells[i], c, state.brushOpacity);
+    } else if (state.tool === 'shade' || state.tool === 'lighten') {
+      // 1 passo por pixel por traço: visited impede acumular no arrasto.
+      if (stroke.visited.has(i) || !cells[i]) continue;
+      stroke.visited.add(i);
+      cells[i] = state.tool === 'shade' ? shadeColor(cells[i], 1) : lightenColor(cells[i], 1);
+    } else if (state.tool === 'dither') {
       const c = (px + py) % 2 === 0 ? state.primary : state.secondary;
       if (stroke.visited.has(i)) continue;
       stroke.visited.add(i);
@@ -725,10 +818,12 @@ function beginStroke(e, pos) {
   const layer = activeLayer();
   const tool = spaceDown || e.button === 1 ? 'pan' : state.tool;
   stroke = {
-    tool, start: pos, last: pos, visited: new Set(),
+    tool, start: pos, last: pos, visited: new Set(), button: e.button,
     before: [...activeCells()], frameId: p.frames[p.activeFrame].id, layerId: p.activeLayerId,
     panStart: { ox: state.view.ox, oy: state.view.oy, cx: pos.cx, cy: pos.cy },
-    movingSelection: false, floatData: null,
+    movingSelection: false, floatData: null, moveMask: null, lassoPoints: null,
+    prevSelection: state.selection ? { ...state.selection } : null,
+    prevMask: state.selectionMask ? [...state.selectionMask] : null,
   };
   if (tool === 'pan') return;
   if (tool === 'picker') {
@@ -740,32 +835,57 @@ function beginStroke(e, pos) {
     stroke = null;
     return;
   }
+  if (tool === 'select' || tool === 'lasso') {
+    // Arrastar dentro da seleção (máscara) move os pixels dela;
+    // fora dela, select desenha retângulo novo e lasso desenha polígono.
+    const mask = currentMask();
+    const inside = mask && inBounds(pos.x, pos.y) && mask[pos.y * p.width + pos.x];
+    if (inside) {
+      if (layer.locked) {
+        alert(`A camada “${layer.name}” está bloqueada. Desbloqueie no painel Camadas para mover a seleção.`);
+        stroke = null;
+        return;
+      }
+      stroke.movingSelection = true;
+      stroke.moveMask = mask;
+      stroke.floatOrigin = { ...state.selection };
+      const cells = activeCells();
+      stroke.floatData = [];
+      for (let y = 0; y < p.height; y++) {
+        for (let x = 0; x < p.width; x++) {
+          const i = y * p.width + x;
+          if (mask[i]) {
+            if (cells[i]) stroke.floatData.push([x, y, cells[i]]);
+            cells[i] = null;
+          }
+        }
+      }
+      state.dirty = true;
+    } else if (tool === 'lasso') {
+      const fx = (pos.cx - state.view.ox) / state.view.scale;
+      const fy = (pos.cy - state.view.oy) / state.view.scale;
+      stroke.lassoPoints = [[fx, fy]];
+      lassoPreview = stroke.lassoPoints;
+    }
+    return;
+  }
   if (layer.locked) {
     alert(`A camada “${layer.name}” está bloqueada. Desbloqueie no painel Camadas para desenhar.`);
     stroke = null;
     return;
   }
-  if (tool === 'pencil' || tool === 'dither') paintAt(pos.x, pos.y, state.primary);
+  if (tool === 'pencil' || tool === 'dither' || tool === 'pattern'
+      || tool === 'shade' || tool === 'lighten') paintAt(pos.x, pos.y, state.primary);
   else if (tool === 'eraser') paintAt(pos.x, pos.y, null);
-  else if (tool === 'bucket') {
+  else if (tool === 'outline') {
+    // Um clique = um contorno (arrastar não engrossa).
+    const cells = activeCells();
+    cells.splice(0, cells.length, ...outlineBuffer(cells, p.width, p.height, state.primary));
+    state.dirty = true;
+  } else if (tool === 'bucket') {
     if (inBounds(pos.x, pos.y)) {
       floodFill(activeCells(), p.width, p.height, pos.x, pos.y, state.primary);
       state.dirty = true;
-    }
-  } else if (tool === 'select') {
-    const s = state.selection;
-    if (s && pos.x >= s.x && pos.x < s.x + s.w && pos.y >= s.y && pos.y < s.y + s.h) {
-      // Arrastar dentro da seleção move os pixels dela.
-      stroke.movingSelection = true;
-      stroke.floatData = [];
-      const cells = activeCells();
-      for (let y = s.y; y < s.y + s.h; y++) {
-        for (let x = s.x; x < s.x + s.w; x++) {
-          stroke.floatData.push(cells[y * p.width + x]);
-          cells[y * p.width + x] = null;
-        }
-      }
-      stroke.floatOrigin = { x: s.x, y: s.y };
     }
   }
 }
@@ -778,7 +898,7 @@ function moveStroke(pos) {
     state.dirty = true;
     return;
   }
-  if (stroke.tool === 'pencil' || stroke.tool === 'dither' || stroke.tool === 'eraser') {
+  if (['pencil', 'dither', 'eraser', 'pattern', 'shade', 'lighten'].includes(stroke.tool)) {
     // Interpola entre eventos: traço rápido não deixa buraco.
     const color = stroke.tool === 'eraser' ? null : state.primary;
     for (const [x, y] of linePoints(stroke.last.x, stroke.last.y, pos.x, pos.y)) paintAt(x, y, color);
@@ -787,24 +907,31 @@ function moveStroke(pos) {
     pts = symmetryPoints(pts, p.width, p.height, p.settings.symmetryH, p.settings.symmetryV);
     shapePreview = { points: pts, color: state.primary };
     state.dirty = true;
+  } else if (stroke.tool === 'lasso' && stroke.lassoPoints) {
+    const fx = (pos.cx - state.view.ox) / state.view.scale;
+    const fy = (pos.cy - state.view.oy) / state.view.scale;
+    const lastPt = stroke.lassoPoints[stroke.lassoPoints.length - 1];
+    if (Math.hypot(fx - lastPt[0], fy - lastPt[1]) > 0.4) stroke.lassoPoints.push([fx, fy]);
+    lassoPreview = stroke.lassoPoints;
+    state.dirty = true;
   } else if (stroke.tool === 'select' && !stroke.movingSelection) {
     const x = Math.min(stroke.start.x, pos.x), y = Math.min(stroke.start.y, pos.y);
-    state.selection = {
+    const x1 = Math.min(p.width - 1, Math.max(stroke.start.x, pos.x));
+    const y1 = Math.min(p.height - 1, Math.max(stroke.start.y, pos.y));
+    state.selection = (x1 < 0 || y1 < 0 || x >= p.width || y >= p.height) ? null : {
       x: Math.max(0, x), y: Math.max(0, y),
-      w: Math.abs(pos.x - stroke.start.x) + 1, h: Math.abs(pos.y - stroke.start.y) + 1,
+      w: x1 - Math.max(0, x) + 1, h: y1 - Math.max(0, y) + 1,
     };
+    state.selectionMask = null; // máscara nasce no fim do arrasto
     state.dirty = true;
-  } else if (stroke.tool === 'select' && stroke.movingSelection) {
+  } else if ((stroke.tool === 'select' || stroke.tool === 'lasso') && stroke.movingSelection) {
     const dx = pos.x - stroke.start.x, dy = pos.y - stroke.start.y;
-    state.selection = { ...state.selection, x: stroke.floatOrigin.x + dx, y: stroke.floatOrigin.y + dy };
-    // Prévia dos pixels flutuantes
-    const pts = [];
-    const s = state.selection;
-    stroke.floatData.forEach((color, i) => {
-      if (!color) return;
-      pts.push([s.x + (i % s.w), s.y + Math.floor(i / s.w), color]);
-    });
-    shapePreview = { points: pts, color: state.primary };
+    state.selection = { ...stroke.floatOrigin, x: stroke.floatOrigin.x + dx, y: stroke.floatOrigin.y + dy };
+    // Prévia dos pixels flutuantes (formato da máscara preservado)
+    shapePreview = {
+      points: stroke.floatData.map(([x, y, color]) => [x + dx, y + dy, color]),
+      color: state.primary,
+    };
     state.dirty = true;
   }
   stroke.last = pos;
@@ -815,12 +942,14 @@ function endStroke(commit = true) {
   const current = stroke;
   stroke = null;
   shapePreview = null;
+  lassoPreview = null;
   if (current.tool === 'pan') { state.dirty = true; return; }
   const cells = activeCells();
   if (!commit) {
     // Cancelar (pinça, pointercancel): reverte o traço inteiro.
     cells.splice(0, cells.length, ...current.before);
-    if (current.movingSelection) state.selection = { ...state.selection, x: current.floatOrigin.x, y: current.floatOrigin.y };
+    state.selection = current.prevSelection;
+    state.selectionMask = current.prevMask;
     state.dirty = true;
     return;
   }
@@ -835,14 +964,28 @@ function endStroke(commit = true) {
     }
     stroke = null;
   }
-  if (current.tool === 'select' && current.movingSelection) {
-    const s = state.selection;
-    current.floatData.forEach((color, i) => {
-      if (!color) return;
-      const x = s.x + (i % s.w), y = s.y + Math.floor(i / s.w);
-      if (inBounds(x, y)) cells[y * p.width + x] = color;
-    });
+  if ((current.tool === 'select' || current.tool === 'lasso') && current.movingSelection) {
+    const dx = current.last.x - current.start.x;
+    const dy = current.last.y - current.start.y;
+    const moved = moveSelection(current.before, p.width, p.height, current.moveMask, dx, dy);
+    cells.splice(0, cells.length, ...moved.buffer);
+    state.selectionMask = moved.mask;
+    state.selection = selectionBounds(moved.mask, p.width, p.height);
+  } else if (current.tool === 'lasso' && current.lassoPoints) {
+    // Soltou: polígono vira seleção com máscara.
+    const mask = lassoMask(current.lassoPoints, p.width, p.height);
+    const bounds = selectionBounds(mask, p.width, p.height);
+    if (bounds) {
+      state.selectionMask = mask;
+      state.selection = bounds;
+    } else {
+      state.selection = null;
+      state.selectionMask = null;
+    }
+  } else if (current.tool === 'select' && !current.movingSelection && state.selection) {
+    state.selectionMask = maskFromRect(state.selection, p.width, p.height);
   }
+  updateSelectionInfo();
   const patch = makePixelPatch(current.frameId, current.layerId, current.before, cells, p.width, p.height);
   if (patch) {
     state.history.push(patch);
@@ -916,10 +1059,21 @@ document.addEventListener('keydown', (e) => {
     applyHistoryEntry(state.history.redo(), 'redo');
     return;
   }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
+    if (state.selection) { e.preventDefault(); copySelection(); }
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
+    e.preventDefault();
+    pasteSelection();
+    return;
+  }
   const key = e.key.toLowerCase();
   const map = {
-    b: 'pencil', e: 'eraser', d: 'dither', l: 'line', g: 'bucket',
-    i: 'picker', m: 'select', h: 'pan',
+    b: 'pencil', e: 'eraser', d: 'dither', g: 'bucket',
+    i: 'picker', m: 'select', h: 'pan', p: 'pattern', c: 'outline',
+    l: e.shiftKey ? 'lasso' : 'line',
+    j: e.shiftKey ? 'lighten' : 'shade',
     r: e.shiftKey ? 'rect-fill' : 'rect',
     o: e.shiftKey ? 'ellipse-fill' : 'ellipse',
   };
@@ -931,6 +1085,8 @@ document.addEventListener('keydown', (e) => {
     $('brush-size-label').textContent = state.brushSize;
   } else if (key === 'escape') {
     state.selection = null;
+    state.selectionMask = null;
+    updateSelectionInfo();
     state.dirty = true;
   }
 });
@@ -938,24 +1094,39 @@ document.addEventListener('keyup', (e) => {
   if (e.code === 'Space') spaceDown = false;
 });
 
-// ---------- foto → pixel ----------
+// ---------- foto → pixel (pipeline processImage) ----------
 let convertWorker = null;
 let convertSeq = 0;
-function convertInWorker(rgba, width, height, opts) {
+let photoSeq = 0;
+
+// Mesma conversão do worker, na thread principal (fallback honesto).
+function processOnMainThread(rgba, width, height, config) {
+  const { image, palette, stats } = processImage({ data: rgba, width, height }, config);
+  const pixels = new Array(image.width * image.height).fill(null);
+  for (let i = 0; i < pixels.length; i++) {
+    const o = i * 4;
+    if (image.data[o + 3] >= 128) pixels[i] = rgbToHex(image.data[o], image.data[o + 1], image.data[o + 2]);
+  }
+  return {
+    pixels, width: image.width, height: image.height, palette,
+    stats: { stagesApplied: stats.stagesApplied, grid: stats.grid, before: stats.before, after: stats.after },
+  };
+}
+function processInWorker(rgba, width, height, config) {
   return new Promise((resolve, reject) => {
     try {
       if (!convertWorker) {
         convertWorker = new Worker(new URL('../workers/convert.worker.js', import.meta.url), { type: 'module' });
       }
     } catch {
-      resolve(photoToPixels(rgba, width, height, opts));
+      resolve(processOnMainThread(rgba, width, height, config));
       return;
     }
     const id = ++convertSeq;
     const timer = setTimeout(() => {
       cleanup();
-      resolve(photoToPixels(rgba, width, height, opts)); // fallback: thread principal
-    }, 15000);
+      resolve(processOnMainThread(rgba, width, height, config)); // fallback
+    }, 20000);
     const onMessage = (e) => {
       if (e.data.id !== id) return;
       cleanup();
@@ -964,7 +1135,8 @@ function convertInWorker(rgba, width, height, opts) {
     };
     const onError = () => {
       cleanup();
-      resolve(photoToPixels(rgba, width, height, opts));
+      try { resolve(processOnMainThread(rgba, width, height, config)); }
+      catch (err) { reject(err); }
     };
     const cleanup = () => {
       clearTimeout(timer);
@@ -974,57 +1146,144 @@ function convertInWorker(rgba, width, height, opts) {
     convertWorker.addEventListener('message', onMessage);
     convertWorker.addEventListener('error', onError);
     const buffer = rgba.buffer.slice(rgba.byteOffset, rgba.byteOffset + rgba.byteLength);
-    convertWorker.postMessage({ id, rgba: buffer, width, height, opts }, [buffer]);
+    convertWorker.postMessage({ id, kind: 'process', rgba: buffer, width, height, config }, [buffer]);
   });
+}
+
+const PHOTO_CUSTOM_KEY = 'pf:photo-custom';
+const PHOTO_CONTROL_IDS = ['photo-w', 'photo-h', 'photo-colors', 'photo-dither',
+  'photo-dither-intensity', 'photo-contrast', 'photo-sat', 'photo-shadow',
+  'photo-remove-bg', 'photo-artifacts', 'photo-outline', 'photo-outline-thickness',
+  'photo-grid', 'photo-palette-lock'];
+function photoConfigFromUI() {
+  return {
+    width: Math.max(4, Math.min(512, Number($('photo-w').value) || 64)),
+    height: Math.max(4, Math.min(512, Number($('photo-h').value) || 64)),
+    colors: Number($('photo-colors').value),
+    dither: $('photo-dither').value,
+    ditherIntensity: Number($('photo-dither-intensity').value) / 100,
+    contrast: Number($('photo-contrast').value),
+    saturation: Number($('photo-sat').value),
+    shadow: Number($('photo-shadow').value),
+    removeBackground: $('photo-remove-bg').checked,
+    artifacts: $('photo-artifacts').checked,
+    outline: $('photo-outline').checked,
+    outlineThickness: Math.max(1, Math.min(4, Number($('photo-outline-thickness').value) || 1)),
+    outlineColor: state.secondary,
+    grid: $('photo-grid').checked ? 'auto' : false,
+    palette: $('photo-palette-lock').checked ? [...state.project.palette] : null,
+  };
+}
+function applyPhotoConfigToUI(cfg) {
+  if (cfg.width) $('photo-w').value = cfg.width;
+  if (cfg.height) $('photo-h').value = cfg.height;
+  if (cfg.colors) $('photo-colors').value = Math.min(128, cfg.colors);
+  if (cfg.dither) $('photo-dither').value = cfg.dither;
+  if (cfg.ditherIntensity !== undefined) $('photo-dither-intensity').value = Math.round(cfg.ditherIntensity * 100);
+  $('photo-contrast').value = cfg.contrast ?? 0;
+  $('photo-sat').value = cfg.saturation ?? 0;
+  $('photo-shadow').value = cfg.shadow ?? 0;
+  $('photo-remove-bg').checked = Boolean(cfg.removeBackground);
+  $('photo-artifacts').checked = Boolean(cfg.artifacts);
+  $('photo-outline').checked = Boolean(cfg.outline);
+  $('photo-outline-thickness').value = cfg.outlineThickness ?? 1;
+  $('photo-grid').checked = Boolean(cfg.grid);
+  $('photo-palette-lock').checked = Boolean(cfg.palette);
+  syncPhotoLabels();
+}
+function syncPhotoLabels() {
+  $('photo-colors-label').textContent = $('photo-colors').value;
+  $('photo-dither-intensity-label').textContent = `${$('photo-dither-intensity').value}%`;
+  $('photo-contrast-label').textContent = $('photo-contrast').value;
+  $('photo-sat-label').textContent = $('photo-sat').value;
+  $('photo-shadow-label').textContent = $('photo-shadow').value;
+}
+function savePhotoCustom() {
+  try {
+    const { palette, ...rest } = photoConfigFromUI();
+    localStorage.setItem(PHOTO_CUSTOM_KEY, JSON.stringify({ ...rest, paletteLock: Boolean(palette) }));
+  } catch { /* localStorage cheio/indisponível: personalizado só não persiste */ }
+}
+function loadPhotoCustom() {
+  try {
+    const cfg = JSON.parse(localStorage.getItem(PHOTO_CUSTOM_KEY) || 'null');
+    if (cfg) applyPhotoConfigToUI({ ...cfg, palette: cfg.paletteLock ? [1] : null });
+  } catch { /* personalizado corrompido: mantém controles atuais */ }
 }
 
 async function loadPhotoSource(blob) {
   const bitmap = await createImageBitmap(blob);
+  // bitmap original fica guardado e nunca é destruído pelo pipeline.
   state.photo = { bitmap, result: null };
-  const p = state.project;
-  // Tamanho alvo inicial: o do projeto, mantendo a proporção da foto.
+  const preset = PROCESSING_PRESETS[$('photo-preset').value];
+  const targetW = preset?.width || state.project.width;
   const ratio = bitmap.height / bitmap.width;
-  $('photo-w').value = p.width;
-  $('photo-h').value = Math.max(4, Math.round(p.width * ratio));
+  $('photo-w').value = targetW;
+  $('photo-h').value = Math.max(4, Math.min(512, Math.round(targetW * ratio)));
   $('photo-controls').hidden = false;
   await refreshPhotoPreview();
 }
+const STAGE_LABELS = {
+  grid: 'grade', resize: 'redimensionar', removeBackground: 'remover fundo',
+  alpha: 'transparência', adjust: 'ajustes', quantize: 'quantizar cores',
+  dither: 'dithering', artifacts: 'limpar artefatos', outline: 'contorno',
+};
 async function refreshPhotoPreview() {
   if (!state.photo?.bitmap) return;
-  const width = Math.max(4, Math.min(512, Number($('photo-w').value) || 64));
-  const height = Math.max(4, Math.min(512, Number($('photo-h').value) || 64));
-  $('photo-colors-label').textContent = $('photo-colors').value;
-  $('photo-contrast-label').textContent = $('photo-contrast').value;
-  $('photo-sat-label').textContent = $('photo-sat').value;
-  // Reduz à resolução final ANTES de quantizar (rápido e sem travar a UI).
+  const seq = ++photoSeq;
+  syncPhotoLabels();
+  const config = photoConfigFromUI();
+  // Fonte limitada a 1024px no lado maior (pipeline rápido); o bitmap
+  // original continua intacto para a comparação e novas conversões.
+  const bmp = state.photo.bitmap;
+  const scale = Math.min(1, 1024 / Math.max(bmp.width, bmp.height));
+  const srcW = Math.max(1, Math.round(bmp.width * scale));
+  const srcH = Math.max(1, Math.round(bmp.height * scale));
   const tmp = document.createElement('canvas');
-  tmp.width = width; tmp.height = height;
+  tmp.width = srcW; tmp.height = srcH;
   const tctx = tmp.getContext('2d', { willReadFrequently: true });
-  tctx.imageSmoothingEnabled = true;
-  tctx.drawImage(state.photo.bitmap, 0, 0, width, height);
-  const rgba = tctx.getImageData(0, 0, width, height).data;
-  $('photo-status').textContent = 'Convertendo…';
-  const result = await convertInWorker(rgba, width, height, {
-    colors: Number($('photo-colors').value),
-    dither: $('photo-dither').value,
-    contrast: Number($('photo-contrast').value),
-    saturation: Number($('photo-sat').value),
-    outline: $('photo-outline').checked,
-    refine: $('photo-refine').checked ? 6 : 0,
-    fixedPalette: $('photo-use-palette').checked ? state.project.palette : null,
-  });
-  state.photo.result = { ...result, width, height };
+  tctx.drawImage(bmp, 0, 0, srcW, srcH);
+  const rgba = tctx.getImageData(0, 0, srcW, srcH).data;
+  $('photo-status').textContent = 'Processando…';
+  let result;
+  try {
+    result = await processInWorker(rgba, srcW, srcH, config);
+  } catch (err) {
+    if (seq === photoSeq) $('photo-status').textContent = `Pipeline falhou: ${err.message}`;
+    return;
+  }
+  if (seq !== photoSeq) return; // chegou tarde: já há conversão mais nova
+  state.photo.result = result;
+  // Comparador: original (suave) embaixo, processado (pixelado) recortado.
+  const original = $('photo-original');
+  original.width = result.width; original.height = result.height;
+  const octx = original.getContext('2d');
+  octx.imageSmoothingEnabled = true;
+  octx.clearRect(0, 0, result.width, result.height);
+  octx.drawImage(bmp, 0, 0, result.width, result.height);
   const preview = $('photo-preview');
-  preview.width = width; preview.height = height;
+  preview.width = result.width; preview.height = result.height;
   const pctx = preview.getContext('2d');
-  pctx.clearRect(0, 0, width, height);
+  pctx.clearRect(0, 0, result.width, result.height);
   result.pixels.forEach((color, i) => {
     if (!color) return;
     pctx.fillStyle = color;
-    pctx.fillRect(i % width, Math.floor(i / width), 1, 1);
+    pctx.fillRect(i % result.width, Math.floor(i / result.width), 1, 1);
   });
-  $('photo-status').textContent = `${width}×${height}, ${result.palette.length} cores.`;
+  updateCompareClip();
+  const stages = result.stats.stagesApplied.map((s) => STAGE_LABELS[s] || s).join(' → ');
+  const gridInfo = result.stats.grid?.cell > 1
+    ? ` Grade detectada: célula ${result.stats.grid.cell}px.` : '';
+  $('photo-status').textContent =
+    `${result.width}×${result.height}, ${result.palette.length} cores. Etapas: ${stages || 'nenhuma'}.${gridInfo}`;
 }
+function updateCompareClip() {
+  const v = Number($('photo-compare-range').value);
+  $('photo-preview').style.clipPath = `inset(0 0 0 ${v}%)`;
+}
+$('photo-compare-range').addEventListener('input', updateCompareClip);
+// Controles nascem no preset 16-bit selecionado.
+applyPhotoConfigToUI(PROCESSING_PRESETS['16-bit']);
 $('photo-file').addEventListener('change', async (e) => {
   const file = e.target.files[0];
   e.target.value = '';
@@ -1032,15 +1291,38 @@ $('photo-file').addEventListener('change', async (e) => {
   try { await loadPhotoSource(file); }
   catch (err) { $('photo-status').textContent = `Não abriu a imagem: ${err.message}`; $('photo-controls').hidden = false; }
 });
-for (const id of ['photo-w', 'photo-h', 'photo-colors', 'photo-dither', 'photo-contrast',
-  'photo-sat', 'photo-outline', 'photo-use-palette', 'photo-refine']) {
-  $(id).addEventListener('input', () => refreshPhotoPreview());
+$('photo-preset').addEventListener('change', (e) => {
+  const id = e.target.value;
+  if (id === 'custom') {
+    loadPhotoCustom();
+  } else {
+    const preset = PROCESSING_PRESETS[id];
+    const ratio = state.photo?.bitmap
+      ? state.photo.bitmap.height / state.photo.bitmap.width
+      : (Number($('photo-h').value) || 64) / (Number($('photo-w').value) || 64);
+    applyPhotoConfigToUI({
+      ...preset,
+      height: Math.max(4, Math.min(512, Math.round((preset.width || 64) * ratio))),
+      palette: $('photo-palette-lock').checked ? [1] : null,
+    });
+  }
+  refreshPhotoPreview();
+});
+for (const id of PHOTO_CONTROL_IDS) {
+  $(id).addEventListener('input', () => {
+    // Mexeu na mão = personalizado (salvo neste aparelho).
+    if ($('photo-preset').value !== 'custom') $('photo-preset').value = 'custom';
+    savePhotoCustom();
+    refreshPhotoPreview();
+  });
 }
 function applyPixelsAsLayer(pixels, width, height, layerName) {
   const p = state.project;
   structuralChange(() => {
     if ($('photo-resize')?.checked && (width !== p.width || height !== p.height)) {
       resizeProject(p, width, height);
+      state.selection = null;
+      state.selectionMask = null;
     }
     const layer = addLayer(p, layerName);
     const cells = p.frames[p.activeFrame].cells[layer.id];
@@ -1063,37 +1345,50 @@ $('photo-apply').addEventListener('click', () => {
   const r = state.photo?.result;
   if (!r) return;
   applyPixelsAsLayer(r.pixels, r.width, r.height, 'Foto convertida');
-  $('photo-status').textContent = 'Aplicada como nova camada (desfazer com Ctrl+Z).';
+  $('photo-status').textContent = 'Aplicada como nova camada (desfazer com Ctrl+Z). Original continua na comparação.';
   if (window.innerWidth <= 820) $('side-panel').classList.remove('open');
 });
 
 // ---------- painel de IA ----------
+fillStyleSelect($('ai-style'));
+function aiProvider() { return $('ai-provider').value; }
 function refreshAiStatus(message, kind) {
+  const provider = aiProvider();
+  $('ai-custom-fields').hidden = provider !== 'custom';
   const cfg = {
+    provider,
     endpoint: $('ai-endpoint').value.trim(),
     model: $('ai-model').value.trim(),
     apiKey: $('ai-key').value.trim(),
   };
   const problem = aiConfigProblem(cfg);
   const status = $('ai-status');
-  status.textContent = message || problem || `Provedor configurado: modelo “${cfg.model}”. Pronto para gerar de verdade.`;
+  const ready = provider === 'pollinations'
+    ? `Pollinations pronto: grátis, sem chave. ${POLLINATIONS_INFO.logoWarning} ${POLLINATIONS_INFO.rateLimit}`
+    : `Provedor próprio configurado: modelo “${cfg.model}”. Pronto para gerar de verdade.`;
+  status.textContent = message || problem || ready;
   status.className = `ai-status${kind === 'err' ? ' err' : problem ? '' : ' ok'}`;
   $('ai-generate').disabled = Boolean(problem);
+  $('ai-variation').disabled = Boolean(problem);
   return cfg;
 }
 {
   const cfg = loadAiConfig();
+  $('ai-provider').value = cfg.provider === 'custom' ? 'custom' : 'pollinations';
   $('ai-endpoint').value = cfg.endpoint || '';
   $('ai-model').value = cfg.model || '';
   $('ai-key').value = cfg.apiKey || '';
+  if (cfg.category) $('ai-category').value = cfg.category;
   refreshAiStatus();
 }
-for (const id of ['ai-endpoint', 'ai-model', 'ai-key']) {
+for (const id of ['ai-provider', 'ai-endpoint', 'ai-model', 'ai-key']) {
   $(id).addEventListener('input', () => refreshAiStatus());
+  $(id).addEventListener('change', () => refreshAiStatus());
 }
+$('ai-prompt').addEventListener('input', () => { state.aiRawPrompt = false; });
 $('ai-save').addEventListener('click', () => {
   const cfg = refreshAiStatus();
-  saveAiConfig(cfg);
+  saveAiConfig({ ...cfg, category: $('ai-category').value });
   refreshAiStatus('Configuração salva neste aparelho (localStorage). A chave não sai daqui, exceto para o seu provedor.');
 });
 $('ai-clear').addEventListener('click', () => {
@@ -1101,24 +1396,517 @@ $('ai-clear').addEventListener('click', () => {
   $('ai-key').value = '';
   refreshAiStatus('Chave apagada deste aparelho.');
 });
-$('ai-generate').addEventListener('click', async () => {
+async function runAiGenerate(seedOverride) {
   const cfg = refreshAiStatus();
   const prompt = $('ai-prompt').value.trim();
   if (!prompt) { refreshAiStatus('Escreva um prompt antes de gerar.', 'err'); return; }
+  const seedText = seedOverride !== undefined ? String(seedOverride) : $('ai-seed').value.trim();
+  const seed = seedText === '' ? undefined : Math.trunc(Number(seedText));
+  const [w, h] = $('ai-size').value.split('x').map(Number);
   $('ai-generate').disabled = true;
-  refreshAiStatus(`Gerando com ${cfg.model}… (chamada real ao provedor)`);
+  $('ai-variation').disabled = true;
+  refreshAiStatus(cfg.provider === 'pollinations'
+    ? 'Gerando no Pollinations… (pode demorar; limite gratuito ~1 imagem/45s)'
+    : `Gerando com ${cfg.model}… (chamada real ao provedor)`);
   try {
-    const blob = await generateImage(cfg, prompt, $('ai-size').value);
-    refreshAiStatus('Imagem recebida. Convertendo para pixel na aba Foto…');
+    const result = await generateImage({
+      provider: cfg.provider,
+      prompt,
+      rawPrompt: state.aiRawPrompt,
+      category: $('ai-category').value,
+      style: $('ai-style').value,
+      width: w, height: h,
+      seed,
+      endpoint: cfg.endpoint, model: cfg.model, apiKey: cfg.apiKey,
+      cropBorder: $('ai-crop-border').checked,
+    });
+    state.aiLastSeed = result.seed;
+    if (result.seed !== null && result.seed !== undefined) $('ai-seed').value = result.seed;
+    const warn = result.warnings?.length ? ` Avisos: ${result.warnings.join(' ')}` : '';
+    refreshAiStatus(`Imagem recebida (${result.provider}, seed ${result.seed ?? '—'}). Convertendo na aba Foto…${warn}`);
     switchTab('photo');
-    await loadPhotoSource(blob);
-    refreshAiStatus('Imagem gerada e convertida — confira na aba Foto e aplique como camada.');
+    await loadPhotoSource(result.blob);
+    refreshAiStatus(`Imagem gerada (seed ${result.seed ?? '—'}) e pronta para processar na aba Foto. Confira e aplique como camada.${warn}`);
   } catch (err) {
-    refreshAiStatus(err.message, 'err');
+    // Erro como veio do provedor; 402/429 mostra a espera informada.
+    const wait = err?.retryAfterSeconds != null && !err.message.includes(`${err.retryAfterSeconds}s`)
+      ? ` Espere cerca de ${err.retryAfterSeconds}s antes de tentar de novo.` : '';
+    refreshAiStatus(`${err.message}${wait}`, 'err');
   } finally {
-    refreshAiStatus($('ai-status').textContent, $('ai-status').classList.contains('err') ? 'err' : undefined);
+    const current = $('ai-status').textContent;
+    const isErr = $('ai-status').classList.contains('err');
+    refreshAiStatus(current, isErr ? 'err' : undefined);
   }
+}
+$('ai-generate').addEventListener('click', () => runAiGenerate());
+$('ai-variation').addEventListener('click', () => {
+  // Variação = seed+1, um por clique, sem loop (rate limit respeitado).
+  const current = $('ai-seed').value.trim() !== ''
+    ? Math.trunc(Number($('ai-seed').value))
+    : (state.aiLastSeed ?? Math.floor(Math.random() * 1e9));
+  const next = current + 1;
+  $('ai-seed').value = next;
+  runAiGenerate(next);
 });
+
+// ---------- Studio: transformações, grupos, referência, procedural ----------
+function currentMask() {
+  const p = state.project;
+  if (!p || !state.selection) return null;
+  if (state.selectionMask && state.selectionMask.length === p.width * p.height) {
+    return state.selectionMask;
+  }
+  return maskFromRect(state.selection, p.width, p.height);
+}
+function updateSelectionInfo() {
+  const el = $('studio-selection-info');
+  if (!el) return;
+  const s = state.selection;
+  el.textContent = s
+    ? `Seleção ativa: ${s.w}×${s.h} em (${s.x}, ${s.y})${state.selectionMask ? ' com máscara (laço/forma)' : ''}. Arrastar dentro dela move os pixels.`
+    : 'Sem seleção: use M (retângulo) ou Shift+L (laço) no canvas. Arrastar dentro da seleção move os pixels.';
+}
+function studioStatus(message) { $('studio-status').textContent = message; }
+function layerUnlockedOrAlert(action) {
+  const layer = activeLayer();
+  if (layer?.locked) {
+    studioStatus(`A camada “${layer.name}” está bloqueada — desbloqueie para ${action}.`);
+    return false;
+  }
+  return true;
+}
+// Aplica um buffer novo na camada ativa (frame atual) com histórico.
+function applyLayerCells(newCells, message) {
+  const p = state.project;
+  const cells = activeCells();
+  const before = [...cells];
+  cells.splice(0, cells.length, ...newCells);
+  const patch = makePixelPatch(p.frames[p.activeFrame].id, p.activeLayerId, before, cells, p.width, p.height);
+  if (patch) {
+    state.history.push(patch);
+    markDirty();
+    renderTimeline();
+  }
+  state.dirty = true;
+  if (message) studioStatus(message);
+}
+function requireSelection(action) {
+  const mask = currentMask();
+  if (!mask || !state.selection) {
+    studioStatus(`Selecione algo primeiro (M ou Shift+L) para ${action}.`);
+    return null;
+  }
+  return mask;
+}
+
+$('tf-flip-h').addEventListener('click', () => {
+  if (!layerUnlockedOrAlert('espelhar')) return;
+  const p = state.project;
+  applyLayerCells(flipBuffer(activeCells(), p.width, p.height, 'horizontal'),
+    'Camada espelhada ↔ (frame atual).');
+});
+$('tf-flip-v').addEventListener('click', () => {
+  if (!layerUnlockedOrAlert('espelhar')) return;
+  const p = state.project;
+  applyLayerCells(flipBuffer(activeCells(), p.width, p.height, 'vertical'),
+    'Camada espelhada ↕ (frame atual).');
+});
+function rotateSelectionUI(dir) {
+  const mask = requireSelection('girar');
+  if (!mask || !layerUnlockedOrAlert('girar a seleção')) return;
+  const p = state.project;
+  const rotated = rotateSelection(activeCells(), p.width, p.height, mask, dir);
+  state.selectionMask = rotated.mask;
+  state.selection = selectionBounds(rotated.mask, p.width, p.height) || rotated.rect;
+  applyLayerCells(rotated.buffer, `Seleção girada ${dir === 'cw' ? '90°' : '−90°'}.`);
+  updateSelectionInfo();
+}
+$('tf-rotate').addEventListener('click', () => rotateSelectionUI('cw'));
+$('tf-rotate-ccw').addEventListener('click', () => rotateSelectionUI('ccw'));
+
+async function copySelection() {
+  const mask = requireSelection('copiar');
+  if (!mask) return;
+  const p = state.project;
+  const clip = serializeSelection(activeCells(), p.width, p.height, mask);
+  if (!clip.width) { studioStatus('Seleção vazia: nada para copiar.'); return; }
+  state.clipboard = clip;
+  let system = '';
+  try {
+    await navigator.clipboard.writeText(JSON.stringify({ app: 'pixelforge-selection', ...clip }));
+    system = ' Também foi para a área de transferência do sistema (JSON).';
+  } catch { /* sem permissão: clipboard interno continua valendo */ }
+  studioStatus(`Seleção copiada (${clip.width}×${clip.height}).${system} Cole com Ctrl+V.`);
+}
+async function pasteSelection() {
+  if (!state.project || !layerUnlockedOrAlert('colar')) return;
+  const p = state.project;
+  let clip = state.clipboard;
+  // Se o sistema tiver uma seleção PixelForge em JSON, ela tem prioridade.
+  try {
+    const text = await navigator.clipboard.readText();
+    const data = JSON.parse(text);
+    if (data?.app === 'pixelforge-selection' && Array.isArray(data.pixels)
+        && data.pixels.length === data.width * data.height) {
+      clip = { width: data.width, height: data.height, pixels: data.pixels };
+      state.clipboard = clip;
+    }
+  } catch { /* sem permissão/JSON: usa o clipboard interno */ }
+  if (!clip?.width) {
+    studioStatus('Nada para colar: copie uma seleção primeiro (Ctrl+C).');
+    return;
+  }
+  const x = state.selection ? state.selection.x
+    : Math.max(0, Math.floor((p.width - clip.width) / 2));
+  const y = state.selection ? state.selection.y
+    : Math.max(0, Math.floor((p.height - clip.height) / 2));
+  const pasted = pasteClipboard(activeCells(), p.width, p.height, clip, x, y);
+  // Nova seleção = pixels colados (não transparentes).
+  const mask = new Array(p.width * p.height).fill(false);
+  for (let cy = 0; cy < clip.height; cy++) {
+    for (let cx = 0; cx < clip.width; cx++) {
+      const tx = x + cx, ty = y + cy;
+      if (clip.pixels[cy * clip.width + cx] && tx >= 0 && ty >= 0 && tx < p.width && ty < p.height) {
+        mask[ty * p.width + tx] = true;
+      }
+    }
+  }
+  state.selectionMask = mask;
+  state.selection = selectionBounds(mask, p.width, p.height)
+    || { x, y, w: clip.width, h: clip.height };
+  applyLayerCells(pasted, `Colado (${clip.width}×${clip.height}) em (${x}, ${y}). Arraste dentro da seleção para mover.`);
+  updateSelectionInfo();
+}
+$('tf-copy').addEventListener('click', copySelection);
+$('tf-paste').addEventListener('click', pasteSelection);
+
+function scaleSelectionUI(factor) {
+  const mask = requireSelection('escalar');
+  if (!mask || !layerUnlockedOrAlert('escalar a seleção')) return;
+  const p = state.project;
+  const clip = serializeSelection(activeCells(), p.width, p.height, mask);
+  if (!clip.width) { studioStatus('Seleção vazia: nada para escalar.'); return; }
+  const scaled = scaleBufferNearest(clip.pixels, clip.width, clip.height, factor);
+  // Limpa a área mascarada original e cola a versão escalada na origem.
+  const cleared = activeCells().map((c, i) => (mask[i] ? null : c));
+  const origin = { x: state.selection.x, y: state.selection.y };
+  const out = pasteClipboard(cleared, p.width, p.height,
+    { width: scaled.width, height: scaled.height, pixels: scaled.buffer }, origin.x, origin.y);
+  const newMask = new Array(p.width * p.height).fill(false);
+  for (let cy = 0; cy < scaled.height; cy++) {
+    for (let cx = 0; cx < scaled.width; cx++) {
+      const tx = origin.x + cx, ty = origin.y + cy;
+      if (scaled.buffer[cy * scaled.width + cx] && tx < p.width && ty < p.height) {
+        newMask[ty * p.width + tx] = true;
+      }
+    }
+  }
+  state.selectionMask = newMask;
+  state.selection = selectionBounds(newMask, p.width, p.height)
+    || { x: origin.x, y: origin.y, w: Math.min(scaled.width, p.width - origin.x), h: Math.min(scaled.height, p.height - origin.y) };
+  applyLayerCells(out, `Seleção escalada ${factor === 2 ? '×2' : '÷2'} para ${scaled.width}×${scaled.height} (recortada nas bordas do canvas).`);
+  updateSelectionInfo();
+}
+$('tf-scale2').addEventListener('click', () => scaleSelectionUI(2));
+$('tf-scale-half').addEventListener('click', () => scaleSelectionUI(0.5));
+
+$('tf-crop').addEventListener('click', () => {
+  if (!requireSelection('recortar o canvas')) return;
+  const p = state.project;
+  const rect = { ...state.selection };
+  structuralChange(() => {
+    for (const frame of p.frames) {
+      for (const layer of p.layers) {
+        const cells = frame.cells[layer.id] || emptyCells(p.width, p.height);
+        frame.cells[layer.id] = cropBuffer(cells, p.width, p.height, rect).buffer;
+      }
+    }
+    p.width = rect.w;
+    p.height = rect.h;
+    return true;
+  });
+  state.selection = null;
+  state.selectionMask = null;
+  fitView();
+  updateSelectionInfo();
+  studioStatus(`Canvas recortado para ${rect.w}×${rect.h} (todos os frames/camadas; Ctrl+Z desfaz).`);
+});
+$('tf-resize').addEventListener('click', () => {
+  const p = state.project;
+  const w = Math.max(1, Math.min(1024, Number($('canvas-w').value) || p.width));
+  const h = Math.max(1, Math.min(1024, Number($('canvas-h').value) || p.height));
+  if (w === p.width && h === p.height) { studioStatus(`Canvas já é ${w}×${h}.`); return; }
+  structuralChange(() => { resizeProject(p, w, h); return true; });
+  state.selection = null;
+  state.selectionMask = null;
+  fitView();
+  updateSelectionInfo();
+  studioStatus(`Canvas redimensionado para ${w}×${h} sem escalar a arte (âncora canto superior esquerdo; Ctrl+Z desfaz).`);
+});
+
+// ---- grupos ----
+function renderGroups() {
+  const p = state.project;
+  const list = $('group-list');
+  const select = $('layer-group-select');
+  if (!p || !list || !select) return;
+  if (!Array.isArray(p.groups)) p.groups = [];
+  list.innerHTML = '';
+  if (!p.groups.length) {
+    list.innerHTML = '<span class="hint">Nenhum grupo ainda.</span>';
+  }
+  for (const group of p.groups) {
+    const row = document.createElement('div');
+    row.className = 'group-row';
+    const eye = document.createElement('button');
+    eye.type = 'button';
+    eye.className = `icon-btn${group.visible ? ' on' : ''}`;
+    eye.title = group.visible ? 'Ocultar grupo' : 'Mostrar grupo';
+    eye.innerHTML = eyeSvg;
+    eye.addEventListener('click', () => {
+      updateGroup(p, group.id, { visible: !group.visible });
+      markDirty(true);
+    });
+    const name = document.createElement('span');
+    name.className = 'group-name';
+    name.textContent = group.name;
+    const count = p.layers.filter((l) => l.groupId === group.id).length;
+    const meta = document.createElement('span');
+    meta.className = 'group-meta';
+    meta.textContent = `${count} camada(s)`;
+    const opacity = document.createElement('input');
+    opacity.type = 'range'; opacity.min = 0; opacity.max = 100;
+    opacity.value = Math.round(group.opacity * 100);
+    opacity.className = 'group-opacity';
+    opacity.title = 'Opacidade do grupo';
+    opacity.addEventListener('input', () => {
+      updateGroup(p, group.id, { opacity: Number(opacity.value) / 100 });
+      state.dirty = true;
+      scheduleAutosave();
+    });
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'btn small ghost danger';
+    del.textContent = 'Excluir';
+    del.title = 'Excluir o grupo (desagrupa as camadas, não apaga nada)';
+    del.addEventListener('click', () => {
+      structuralChange(() => deleteGroup(p, group.id));
+      studioStatus(`Grupo “${group.name}” excluído; as camadas foram desagrupadas.`);
+    });
+    row.append(eye, name, meta, opacity, del);
+    list.appendChild(row);
+  }
+  const active = activeLayer();
+  select.innerHTML = '<option value="">Sem grupo</option>'
+    + p.groups.map((g) => `<option value="${g.id}">${g.name.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</option>`).join('');
+  select.value = active?.groupId || '';
+}
+$('group-add').addEventListener('click', () => {
+  const p = state.project;
+  const name = $('group-name').value.trim();
+  let group = null;
+  structuralChange(() => { group = addGroup(p, name || undefined); return true; });
+  $('group-name').value = '';
+  studioStatus(`Grupo “${group.name}” criado. Atribua a camada ativa abaixo ou crie camadas nele.`);
+});
+$('layer-group-select').addEventListener('change', (e) => {
+  const p = state.project;
+  const groupId = e.target.value || null;
+  structuralChange(() => assignLayerToGroup(p, p.activeLayerId, groupId));
+  const layer = activeLayer();
+  const group = getGroup(p, groupId);
+  studioStatus(group
+    ? `Camada “${layer.name}” entrou no grupo “${group.name}”.`
+    : `Camada “${layer.name}” saiu do grupo.`);
+});
+
+// ---- referência de personagem ----
+function renderReferences() {
+  const p = state.project;
+  const list = $('ref-list');
+  if (!p || !list) return;
+  if (!Array.isArray(p.references)) p.references = [];
+  list.innerHTML = '';
+  if (!p.references.length) {
+    list.innerHTML = '<span class="hint">Nenhuma referência salva neste projeto.</span>';
+    return;
+  }
+  for (const ref of p.references) {
+    const row = document.createElement('div');
+    row.className = 'ref-row';
+    if (ref.imageDataUrl) {
+      const img = document.createElement('img');
+      img.src = ref.imageDataUrl;
+      img.alt = `Referência ${ref.name}`;
+      row.appendChild(img);
+    }
+    const name = document.createElement('span');
+    name.className = 'ref-name';
+    name.textContent = ref.name;
+    const meta = document.createElement('span');
+    meta.className = 'ref-meta';
+    meta.textContent = `seed ${ref.seedBase}`;
+    const palette = document.createElement('span');
+    palette.className = 'ref-palette';
+    palette.title = `Paleta vinculada: ${ref.palette.join(' ')}`;
+    for (const color of ref.palette.slice(0, 12)) {
+      const sw = document.createElement('span');
+      sw.style.background = color;
+      palette.appendChild(sw);
+    }
+    const use = document.createElement('button');
+    use.type = 'button'; use.className = 'btn small';
+    use.textContent = 'Usar no prompt IA';
+    use.title = 'Preenche o prompt da aba IA a partir desta referência + seed base';
+    use.addEventListener('click', () => useReferenceInPrompt(ref));
+    const validate = document.createElement('button');
+    validate.type = 'button'; validate.className = 'btn small ghost';
+    validate.textContent = 'Validar frame atual';
+    validate.title = 'Mede o frame atual contra a referência (score, IoU, paleta, centroide)';
+    validate.addEventListener('click', () => validateAgainstReference(ref));
+    const del = document.createElement('button');
+    del.type = 'button'; del.className = 'btn small ghost danger';
+    del.textContent = 'Excluir';
+    del.addEventListener('click', () => {
+      structuralChange(() => {
+        p.references = p.references.filter((r) => r.id !== ref.id);
+        return true;
+      });
+      $('ref-status').textContent = `Referência “${ref.name}” excluída do projeto.`;
+    });
+    row.append(name, meta, palette, use, validate, del);
+    list.appendChild(row);
+  }
+}
+$('ref-save').addEventListener('click', () => {
+  const p = state.project;
+  const name = $('ref-name').value.trim();
+  if (!name) { $('ref-status').textContent = 'Dê um nome ao personagem antes de salvar a referência.'; return; }
+  const composite = compositeFrame(p, p.activeFrame);
+  if (!composite.some(Boolean)) {
+    $('ref-status').textContent = 'O frame atual está vazio: desenhe o personagem antes de salvar a referência.';
+    return;
+  }
+  // Imagem da referência: composite ampliado p/ ~128px (pixelado, sem borrar).
+  const scale = Math.max(1, Math.round(128 / Math.max(p.width, p.height)));
+  const imageDataUrl = cellsToCanvas(composite, p.width, p.height, scale).toDataURL('image/png');
+  const ref = createReference({
+    name,
+    description: $('ref-description').value.trim(),
+    notes: $('ref-notes').value.trim(),
+    imageDataUrl,
+    buffer: composite, width: p.width, height: p.height,
+  });
+  // Buffer guardado junto: é ele que validateConsistency mede depois.
+  ref.buffer = [...composite];
+  ref.width = p.width;
+  ref.height = p.height;
+  structuralChange(() => {
+    if (!Array.isArray(p.references)) p.references = [];
+    p.references.push(ref);
+    return true;
+  });
+  $('ref-status').textContent =
+    `Referência “${ref.name}” salva no projeto: paleta de ${ref.palette.length} cores, imagem do frame e seed base ${ref.seedBase}.`;
+});
+function useReferenceInPrompt(ref) {
+  const p = state.project;
+  const action = $('ref-action').value.trim();
+  $('ai-prompt').value = promptFromReference(ref, action || undefined, {
+    style: p.styleId, category: 'character',
+  });
+  $('ai-category').value = 'character';
+  $('ai-seed').value = ref.seedBase;
+  state.aiRawPrompt = true; // prompt já vem com as diretivas do núcleo
+  switchTab('ai');
+  if (window.innerWidth <= 820) $('side-panel').classList.add('open');
+  refreshAiStatus(`Prompt preenchido a partir da referência “${ref.name}” (seed base ${ref.seedBase}). Gere ou use “variação (seed+1)”. No Pollinations gratuito: logo no canto inferior e ~1 imagem/45s.`);
+}
+async function referenceBuffer(ref) {
+  if (Array.isArray(ref.buffer) && ref.width && ref.height
+      && ref.buffer.length === ref.width * ref.height) {
+    return { buffer: ref.buffer, width: ref.width, height: ref.height };
+  }
+  if (!ref.imageDataUrl) return null;
+  // Referência antiga/importada sem buffer: decodifica a imagem guardada.
+  const blob = await (await fetch(ref.imageDataUrl)).blob();
+  const bitmap = await createImageBitmap(blob);
+  const canvas = document.createElement('canvas');
+  canvas.width = bitmap.width; canvas.height = bitmap.height;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(bitmap, 0, 0);
+  const data = ctx.getImageData(0, 0, bitmap.width, bitmap.height).data;
+  const buffer = new Array(bitmap.width * bitmap.height).fill(null);
+  for (let i = 0; i < buffer.length; i++) {
+    const o = i * 4;
+    if (data[o + 3] >= 128) buffer[i] = rgbToHex(data[o], data[o + 1], data[o + 2]);
+  }
+  return { buffer, width: bitmap.width, height: bitmap.height };
+}
+async function validateAgainstReference(ref) {
+  const p = state.project;
+  const refData = await referenceBuffer(ref);
+  if (!refData) {
+    $('ref-status').textContent = `Referência “${ref.name}” sem imagem/buffer para medir.`;
+    return;
+  }
+  const composite = compositeFrame(p, p.activeFrame);
+  const r = validateConsistency(refData.buffer, refData.width, refData.height,
+    composite, p.width, p.height);
+  const pct = (v) => `${Math.round(v * 100)}%`;
+  $('ref-status').textContent =
+    `Consistência vs “${ref.name}”: score ${pct(r.score)} · silhueta IoU ${r.silhouetteIoU.toFixed(2)} · `
+    + `distância de paleta ${r.paletteDistance.toFixed(2)} (0 = mesmas cores) · `
+    + `deslocamento do centroide ${r.centroidShift.toFixed(2)} · razão de tamanho ${r.sizeRatio.toFixed(2)} (1 = mesmo tamanho).`;
+}
+
+// ---- animação procedural (não é IA) ----
+const PROC_LABELS = {
+  idle: 'parado/respirando', walk: 'andando', run: 'correndo', jump: 'pulando',
+  fall: 'caindo', attack: 'atacando', hit: 'levando golpe', death: 'morrendo',
+};
+function runProcedural(replaceAll) {
+  const p = state.project;
+  const action = $('proc-action').value;
+  const count = Math.max(2, Math.min(24, Number($('proc-frames').value) || 6));
+  const source = compositeFrame(p, p.activeFrame);
+  if (!source.some(Boolean)) {
+    $('proc-report').textContent = 'O frame atual está vazio: desenhe o personagem antes de gerar a animação procedural.';
+    return;
+  }
+  const generated = generateProceduralAnimation(source, p.width, p.height, action, count);
+  const report = validateFrames(generated, p.width, p.height,
+    paletteFromBuffer(source, p.width, p.height));
+  const durationMs = p.frames[p.activeFrame].durationMs || 125;
+  structuralChange(() => {
+    const newFrames = generated.map((cells) => {
+      const frame = { id: uid('frame'), durationMs, cells: {} };
+      for (const layer of p.layers) {
+        frame.cells[layer.id] = layer.id === p.activeLayerId ? [...cells] : emptyCells(p.width, p.height);
+      }
+      return frame;
+    });
+    if (replaceAll) {
+      p.frames = newFrames;
+      p.activeFrame = 0;
+    } else {
+      p.frames.splice(p.activeFrame + 1, 0, ...newFrames);
+      p.activeFrame += 1;
+    }
+    return true;
+  });
+  const centroid = report.centroidPath.filter(Boolean);
+  const path = centroid.length
+    ? ` Centroide foi de (${centroid[0].x.toFixed(2)}, ${centroid[0].y.toFixed(2)}) a (${centroid[centroid.length - 1].x.toFixed(2)}, ${centroid[centroid.length - 1].y.toFixed(2)}).`
+    : '';
+  $('proc-report').textContent =
+    `Procedural (não é IA): ${count} frames de “${PROC_LABELS[action]}” ${replaceAll ? 'substituíram todos os frames' : 'adicionados após o frame atual'} na camada ativa. `
+    + `Validação: dimensões ${report.dimsOk ? 'ok' : 'ERRO'}, ${report.distinctFrames} frames distintos`
+    + `${report.duplicatePairs.length ? ` (${report.duplicatePairs.length} duplicado(s))` : ''}, `
+    + `${report.emptyFrames.length} vazio(s), desvio de paleta ${report.paletteDrift.toFixed(3)}.${path} Ctrl+Z desfaz.`;
+}
+$('proc-add').addEventListener('click', () => runProcedural(false));
+$('proc-replace').addEventListener('click', () => runProcedural(true));
 
 // ---------- exportações ----------
 function cellsToCanvas(cells, width, height, scale = 1) {

@@ -1,60 +1,81 @@
-// Provedor de IA modular: qualquer endpoint compatível com a API da
-// OpenAI, rota POST {endpoint}/images/generations.
-// Sem endpoint/modelo/chave configurados, a geração fica desabilitada
-// com o motivo explícito — nunca simulamos uma imagem.
+// Camada fina de UI sobre o núcleo de IA (js/core/ai.js).
+//
+// API nova (coordenador integra na UI):
+//   import { generateImage, buildPrompt, POLLINATIONS_INFO } from './ai.js';
+//   const result = await generateImage({ prompt, style, category, width,
+//     height, seed, provider: 'pollinations' | 'custom' | 'local-onnx',
+//     endpoint, model, apiKey, cropBorder });
+//   // result: { blob, provider, model, seed, width, height, prompt, url,
+//   //           cropBorder, cropBottomFraction, warnings[] }
+//   // Mostre result.warnings na UI (logo do plano gratuito + rate limit).
+//   // Se result.cropBorder, aplique applyCropBorderToBlob(result.blob).
+//
+// Compatibilidade: a chamada antiga generateImage(cfg, prompt, size)
+// continua funcionando e retorna só o Blob (é o que o editor atual usa).
+// Sem endpoint/modelo/chave no cfg, ela usa o Pollinations gratuito.
+import {
+  generateImage as generateImageCore,
+  POLLINATIONS_INFO,
+} from '../core/ai.js';
 
-export function aiConfigProblem(cfg) {
-  if (!cfg?.endpoint) return 'Nenhum modelo conectado: informe o endpoint do provedor.';
-  if (!cfg?.model) return 'Nenhum modelo conectado: informe o nome do modelo.';
-  if (!cfg?.apiKey) return 'Nenhum modelo conectado: informe sua chave de API.';
-  try {
-    const url = new URL(cfg.endpoint);
-    if (!/^https?:$/.test(url.protocol)) return 'Endpoint inválido: use http(s)://.';
-  } catch {
-    return 'Endpoint inválido: confira o endereço (ex.: https://api.openai.com/v1).';
-  }
-  return null;
-}
+export {
+  AiProviderError,
+  AI_PROVIDERS,
+  POLLINATIONS_INFO,
+  aiConfigProblem,
+  buildPollinationsUrl,
+  buildPrompt,
+  clampPollinationsSize,
+  cropRgbaBottom,
+  generateVariations,
+  parseRetryAfter,
+} from '../core/ai.js';
 
 /**
- * Chama o provedor de verdade. Retorna um Blob de imagem.
- * Lança Error com a mensagem do provedor em caso de falha.
+ * Recorta a faixa inferior da imagem (logo do Pollinations) usando canvas.
+ * Retorna um Blob PNG novo. Lança erro claro fora do navegador.
  */
-export async function generateImage(cfg, prompt, size = '1024x1024') {
-  const problem = aiConfigProblem(cfg);
-  if (problem) throw new Error(problem);
-  const base = cfg.endpoint.replace(/\/+$/, '');
-  let response;
-  try {
-    response = await fetch(`${base}/images/generations`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${cfg.apiKey}`,
-      },
-      body: JSON.stringify({ model: cfg.model, prompt, size, n: 1, response_format: 'b64_json' }),
-    });
-  } catch (err) {
-    throw new Error(`Não consegui falar com o provedor (${err.message}). Confira endpoint e internet.`);
+export async function applyCropBorderToBlob(blob, fraction = POLLINATIONS_INFO.cropBottomFraction) {
+  if (typeof document === 'undefined' || typeof createImageBitmap === 'undefined') {
+    throw new Error('Recorte da borda só está disponível no navegador (canvas). Em buffers puros, use cropRgbaBottom.');
   }
-  const text = await response.text();
-  let data = null;
-  try { data = JSON.parse(text); } catch { /* resposta não-JSON tratada abaixo */ }
-  if (!response.ok) {
-    const msg = data?.error?.message || text.slice(0, 300) || response.statusText;
-    throw new Error(`Provedor respondeu ${response.status}: ${msg}`);
+  const bitmap = await createImageBitmap(blob);
+  const f = Math.max(0, Math.min(0.5, Number(fraction) || 0));
+  const height = Math.max(1, bitmap.height - Math.floor(bitmap.height * f));
+  const canvas = document.createElement('canvas');
+  canvas.width = bitmap.width;
+  canvas.height = height;
+  canvas.getContext('2d').drawImage(bitmap, 0, 0);
+  bitmap.close?.();
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((out) => (out ? resolve(out) : reject(new Error('Falha ao recortar a borda da imagem.'))), 'image/png');
+  });
+}
+
+export async function generateImage(cfgOrOpts, prompt, size) {
+  // API nova: objeto único com .prompt -> resultado completo do núcleo.
+  if (cfgOrOpts && typeof cfgOrOpts === 'object' && 'prompt' in cfgOrOpts && prompt === undefined) {
+    const result = await generateImageCore(cfgOrOpts);
+    if (result.cropBorder) result.blob = await applyCropBorderToBlob(result.blob, result.cropBottomFraction);
+    return result;
   }
-  const item = data?.data?.[0];
-  if (item?.b64_json) {
-    const bin = atob(item.b64_json);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return new Blob([bytes], { type: 'image/png' });
-  }
-  if (item?.url) {
-    const imgRes = await fetch(item.url);
-    if (!imgRes.ok) throw new Error(`Provedor gerou, mas baixar a imagem falhou (${imgRes.status}).`);
-    return imgRes.blob();
-  }
-  throw new Error('Provedor respondeu sem imagem (sem b64_json nem url).');
+  // API antiga: (cfg, prompt, '1024x1024') -> Blob.
+  const cfg = cfgOrOpts || {};
+  const [w, h] = String(size || '512x512').split('x').map((v) => Number(v) || 512);
+  const provider = cfg.provider || (cfg.endpoint || cfg.model || cfg.apiKey ? 'custom' : 'pollinations');
+  const result = await generateImageCore({
+    prompt,
+    style: cfg.style,
+    category: cfg.category,
+    width: w,
+    height: h,
+    seed: cfg.seed,
+    provider,
+    endpoint: cfg.endpoint,
+    model: cfg.model,
+    apiKey: cfg.apiKey,
+    cropBorder: cfg.cropBorder,
+  });
+  if (result.cropBorder) return applyCropBorderToBlob(result.blob, result.cropBottomFraction);
+  return result.blob;
 }
