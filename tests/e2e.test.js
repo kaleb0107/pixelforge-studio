@@ -111,3 +111,68 @@ test('e2e: prompt IA (mock) -> processamento -> editor -> animação -> export -
   assert.deepEqual(compositeFrame(reopened, 0), compositeFrame(project, 0));
   if ('references' in reopened) assert.equal(reopened.references[0].name, 'Cavaleiro');
 });
+
+test('e2e 0.3.0: GIF -> animação editável -> GIF; filme+tilemap no projeto; batch/biblioteca/presets', async () => {
+  const { parseGIF } = await import('../js/core/gif-decode.js');
+  const { gifToProjectFrames } = await import('../js/core/gif-import.js');
+  const { createFilm, addScene, totalDurationMs, migrateFilm } = await import('../js/core/cinematic.js');
+  const { createTilemap, setTile, setTileCollision, serializeTilemap, deserializeTilemap } = await import('../js/core/tilemap.js');
+  const { buildSheetMetadata, generateGodotSpriteFrames, generateUnityJSON } = await import('../js/core/engine-presets.js');
+  const { processImageBatch } = await import('../js/core/batch.js');
+  const { createLibrary, createMemoryStorage, listProfessionalPresets } = await import('../js/core/library.js');
+
+  // GIF animado -> frames do projeto (preserve) -> export GIF -> decode
+  const mk = (color) => Array.from({ length: 16 * 16 }, (_, i) => (i % 17 === 0 ? null : color));
+  const gifBytes = encodeGIF([
+    { pixels: mk('#ff0000'), durationMs: 100 },
+    { pixels: mk('#00ff00'), durationMs: 200 },
+    { pixels: mk('#0000ff'), durationMs: 300 },
+  ], 16, 16);
+  const decoded = parseGIF(gifBytes instanceof Uint8Array ? gifBytes : new Uint8Array(gifBytes));
+  assert.equal(decoded.frames.length, 3);
+  const imported = gifToProjectFrames(decoded, { mode: 'preserve' });
+  assert.deepEqual(imported.frames.map((f) => f.durationMs), [100, 200, 300]);
+
+  const project = createProject({ width: 16, height: 16, frames: 1, name: 'GIF E2E' });
+  const layer = project.layers[0];
+  project.frames = imported.frames.map((f) => ({
+    id: `f-${Math.random()}`, durationMs: f.durationMs, cells: { [layer.id]: [...f.pixels] },
+  }));
+  const reexported = encodeGIF(
+    project.frames.map((f) => ({ pixels: compositeFrame(project, project.frames.indexOf(f)), durationMs: f.durationMs })),
+    16, 16);
+  assert.equal(parseGIF(reexported instanceof Uint8Array ? reexported : new Uint8Array(reexported)).frames.length, 3);
+
+  // Filme + tilemap salvam e reabrem dentro do projeto; antigo migra
+  const film = createFilm('9:16');
+  addScene(film, { name: 'Final', durationMs: 2000, transition: { type: 'fade', durationMs: 500 } });
+  project.film = film;
+  const map = createTilemap({ cols: 4, rows: 3, tileWidth: 16, tileHeight: 16, layers: 1 });
+  setTile(map, 0, 1, 1, 2); setTileCollision(map, 2, true);
+  project.tilemap = JSON.parse(serializeTilemap(map));
+  const reopened = deserializeProject(serializeProject(project));
+  assert.equal(migrateFilm(reopened.film).scenes.length, 2);
+  assert.equal(totalDurationMs(migrateFilm(reopened.film)), totalDurationMs(film));
+  assert.equal(deserializeTilemap(reopened.tilemap).layers[0].tiles[5], 2);
+  const old = deserializeProject(serializeProject(createProject({ width: 8, height: 8 })));
+  assert.equal(old.film, null); assert.equal(old.tilemap, null);
+
+  // Presets de engine parseáveis a partir dos frames
+  const meta = buildSheetMetadata({
+    frames: imported.frames.map((f, i) => ({ name: `walk_${i}`, width: 16, height: 16, durationMs: f.durationMs })),
+    hitbox: { x: 2, y: 2, w: 12, h: 14 }, pivot: { x: 0.5, y: 1 },
+    animations: [{ name: 'walk', frames: [0, 1, 2], fps: 8, loop: true }],
+  });
+  assert.match(generateGodotSpriteFrames(meta), /SpriteFrames/);
+  assert.equal(JSON.parse(generateUnityJSON(meta)).sprites.length, 3);
+
+  // Batch + biblioteca + presets profissionais
+  const batch = await processImageBatch(
+    [{ name: 'a', image: syntheticPhoto(64) }, { name: 'b', image: syntheticPhoto(64) }],
+    { preset: '16-bit', width: 32, height: 32 });
+  assert.equal(batch.filter((r) => r.ok).length, 2);
+  const lib = createLibrary({ storage: createMemoryStorage() });
+  lib.add({ kind: 'palette', name: 'E2E', data: { colors: ['#ff0000', '#00ff00'] } });
+  assert.equal(lib.search('e2e').length, 1);
+  assert.ok(listProfessionalPresets().length >= 4);
+});
