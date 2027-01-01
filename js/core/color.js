@@ -51,7 +51,8 @@ export function parsePaletteJSON(text) {
   const data = JSON.parse(text);
   const list = Array.isArray(data) ? data : data.colors;
   if (!Array.isArray(list)) throw new Error('JSON de paleta sem lista "colors".');
-  const colors = list.map(normalizeHex).filter(Boolean);
+  // Aceita #rrggbbaa preservando o alpha (parseColor/formatHex abaixo).
+  const colors = list.map((c) => { const p = parseColor(c); return p ? formatHex(p) : null; }).filter(Boolean);
   if (!colors.length) throw new Error('Nenhuma cor válida no JSON de paleta.');
   return [...new Set(colors)];
 }
@@ -103,4 +104,302 @@ export const STYLES = [
 ];
 export function styleById(id) {
   return STYLES.find((s) => s.id === id) || STYLES[1];
+}
+
+// ---- Núcleo de cores estendido (parse/format, HSV/HSL, rampas,
+// harmonias, contraste WCAG e simulação de daltonismo) ----
+// Compatibilidade: hexToRgb continua aceitando só #rrggbb e
+// normalizeHex continua devolvendo #rrggbb (ou null). Chamadores
+// existentes (paleta do projeto, shadeBuffer, cinematic, library)
+// passam o resultado de normalizeHex para hexToRgb, então preservar
+// alpha ali quebraria esses fluxos. Alpha é tratado pelo par
+// parseColor/formatHex abaixo.
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const clamp255 = (v) => clamp(Math.round(v), 0, 255);
+const wrapHue = (h) => ((h % 360) + 360) % 360;
+
+/**
+ * Faz parse de uma cor CSS para {r,g,b,a} (0–255).
+ * Aceita #rgb, #rgba, #rrggbb, #rrggbbaa (o '#' é opcional, como em
+ * hexToRgb), rgb()/rgba() (componentes 0–255 ou %, alpha 0–1 ou %)
+ * e hsl()/hsla() (hue em graus, ou com sufixo deg/turn/rad;
+ * saturação/luminosidade em % — número puro é lido como %).
+ * Também aceita a sintaxe moderna com espaços: rgb(255 0 0 / 50%).
+ * Valores fora da faixa são limitados (clamp), como no CSS.
+ * Retorna null se a entrada for inválida.
+ */
+export function parseColor(str) {
+  if (typeof str !== 'string') return null;
+  const s = str.trim().toLowerCase();
+  if (!s) return null;
+
+  const hex = /^#?([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/.exec(s);
+  if (hex) {
+    let d = hex[1];
+    if (d.length <= 4) d = [...d].map((c) => c + c).join('');
+    const n = parseInt(d, 16);
+    return d.length === 8
+      ? { r: (n >>> 24) & 255, g: (n >>> 16) & 255, b: (n >>> 8) & 255, a: n & 255 }
+      : { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255, a: 255 };
+  }
+
+  const fn = /^(rgba?|hsla?)\((.+)\)$/.exec(s);
+  if (!fn) return null;
+  const inner = fn[2].trim();
+  const parts = (inner.includes(',')
+    ? inner.split(',')
+    : inner.replace('/', ' ').split(/\s+/)).map((p) => p.trim()).filter(Boolean);
+  if (parts.length !== 3 && parts.length !== 4) return null;
+
+  const num = (tok) => {
+    const m = /^([+-]?(?:\d+\.?\d*|\.\d+))(%|deg|turn|rad)?$/.exec(tok);
+    return m ? { value: parseFloat(m[1]), unit: m[2] || '' } : null;
+  };
+  const alphaOf = (tok) => {
+    if (tok === undefined) return 255;
+    const t = num(tok);
+    if (!t || (t.unit && t.unit !== '%')) return null;
+    return clamp255((t.unit === '%' ? t.value / 100 : t.value) * 255);
+  };
+  const a = alphaOf(parts[3]);
+  if (a === null) return null;
+
+  if (fn[1].startsWith('rgb')) {
+    const rgb = parts.slice(0, 3).map((tok) => {
+      const t = num(tok);
+      if (!t || (t.unit && t.unit !== '%')) return null;
+      return clamp255(t.unit === '%' ? (t.value / 100) * 255 : t.value);
+    });
+    return rgb.includes(null) ? null : { r: rgb[0], g: rgb[1], b: rgb[2], a };
+  }
+
+  // hsl()/hsla()
+  const hTok = num(parts[0]);
+  const sTok = num(parts[1]);
+  const lTok = num(parts[2]);
+  if (!hTok || !sTok || !lTok) return null;
+  if (sTok.unit && sTok.unit !== '%') return null;
+  if (lTok.unit && lTok.unit !== '%') return null;
+  let h = hTok.value;
+  if (hTok.unit === 'turn') h *= 360;
+  else if (hTok.unit === 'rad') h *= 180 / Math.PI;
+  else if (hTok.unit === '%') return null;
+  const [r, g, b] = hslToRgb(h, clamp(sTok.value, 0, 100) / 100, clamp(lTok.value, 0, 100) / 100);
+  return { r, g, b, a };
+}
+
+/**
+ * Formata {r,g,b,a} como '#rrggbb' (a=255 ou ausente) ou
+ * '#rrggbbaa', sempre em minúsculas. Retorna null se inválido.
+ */
+export function formatHex(color) {
+  if (!color || typeof color !== 'object') return null;
+  const { r, g, b, a = 255 } = color;
+  if (![r, g, b, a].every(Number.isFinite)) return null;
+  const base = rgbToHex(r, g, b);
+  const alpha = clamp255(a);
+  return alpha === 255 ? base : base + alpha.toString(16).padStart(2, '0');
+}
+
+// ---- HSV / HSL (h: 0–360, s/v/l: 0–1) ----
+export function rgbToHsv(r, g, b) {
+  const rn = clamp(r, 0, 255) / 255, gn = clamp(g, 0, 255) / 255, bn = clamp(b, 0, 255) / 255;
+  const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn), d = max - min;
+  let h = 0;
+  if (d > 0) {
+    if (max === rn) h = 60 * (((gn - bn) / d) % 6);
+    else if (max === gn) h = 60 * ((bn - rn) / d + 2);
+    else h = 60 * ((rn - gn) / d + 4);
+  }
+  return { h: wrapHue(h), s: max === 0 ? 0 : d / max, v: max };
+}
+export function hsvToRgb(h, s, v) {
+  const hn = wrapHue(h), sn = clamp(s, 0, 1), vn = clamp(v, 0, 1);
+  const c = vn * sn, x = c * (1 - Math.abs(((hn / 60) % 2) - 1)), m = vn - c;
+  const seg = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]][Math.floor(hn / 60) % 6];
+  return seg.map((ch) => clamp255((ch + m) * 255));
+}
+export function rgbToHsl(r, g, b) {
+  const rn = clamp(r, 0, 255) / 255, gn = clamp(g, 0, 255) / 255, bn = clamp(b, 0, 255) / 255;
+  const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn), d = max - min;
+  const l = (max + min) / 2;
+  let h = 0;
+  if (d > 0) {
+    if (max === rn) h = 60 * (((gn - bn) / d) % 6);
+    else if (max === gn) h = 60 * ((bn - rn) / d + 2);
+    else h = 60 * ((rn - gn) / d + 4);
+  }
+  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  return { h: wrapHue(h), s: clamp(s, 0, 1), l };
+}
+export function hslToRgb(h, s, l) {
+  const hn = wrapHue(h), sn = clamp(s, 0, 1), ln = clamp(l, 0, 1);
+  const c = (1 - Math.abs(2 * ln - 1)) * sn;
+  const x = c * (1 - Math.abs(((hn / 60) % 2) - 1)), m = ln - c / 2;
+  const seg = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]][Math.floor(hn / 60) % 6];
+  return seg.map((ch) => clamp255((ch + m) * 255));
+}
+
+// Cor válida (qualquer formato de parseColor) ou erro explícito —
+// mesmo comportamento do colorRamp de transform.js.
+function requireColor(hex, fnName) {
+  const c = parseColor(hex);
+  if (!c) throw new Error(`${fnName}: cor inválida "${hex}" (use #rrggbb).`);
+  return c;
+}
+const hslOf = (hex, fnName) => {
+  const { r, g, b } = requireColor(hex, fnName);
+  return { ...rgbToHsl(r, g, b), base: rgbToHex(r, g, b) };
+};
+const rotateHue = (hex, degrees, fnName) => {
+  const { h, s, l } = hslOf(hex, fnName);
+  return rgbToHex(...hslToRgb(h + degrees, s, l));
+};
+
+/**
+ * Rampa de sombreamento clara → escura com `steps` tons.
+ * Com steps ímpar, a cor base fica exatamente no meio.
+ * Hue shifting (padrão ligado): a luz puxa o matiz para o amarelo
+ * (60°) e a sombra para o azul-violeta (255°), no máximo
+ * `opts.hueShift` graus nas pontas (padrão 20; false desliga,
+ * true usa o padrão). A luz também dessatura um pouco e a sombra
+ * satura um pouco, como em rampas de pixel art.
+ * Nota: difere do colorRamp de transform.js (escura → clara, sem
+ * hue shifting), que continua existindo para o shadeBuffer.
+ */
+export function colorRamp(hex, steps = 7, opts = {}) {
+  const { h, s, l, base } = hslOf(hex, 'colorRamp');
+  const n = clamp(Math.round(steps) || 1, 1, 64);
+  if (n === 1) return [base];
+  const maxShift = opts.hueShift === false ? 0
+    : (typeof opts.hueShift === 'number' && Number.isFinite(opts.hueShift)
+      ? clamp(opts.hueShift, 0, 90) : 20);
+  const lightSpan = clamp(0.94 - l, 0.08, 0.38);
+  const darkSpan = clamp(l - 0.06, 0.08, 0.36);
+
+  // Direção do deslocamento: luz vai para o amarelo pelo caminho
+  // "quente" (azul clareia para ciano, roxo para magenta); sombra
+  // vai para o azul-violeta (vermelho escurece para roxo, amarelo
+  // para oliva/verde). O deslocamento nunca passa do alvo.
+  const shiftedHue = (u) => {
+    if (!maxShift || u === 0 || s === 0) return h;
+    const light = u < 0;
+    const target = light ? 60 : 255;
+    const dir = light
+      ? (h > 60 && h <= 240 ? -1 : 1)
+      : (h >= 15 && h <= 255 ? 1 : -1);
+    const dist = dir > 0 ? wrapHue(target - h) : wrapHue(h - target);
+    return h + dir * Math.min(maxShift * Math.abs(u), dist);
+  };
+
+  return Array.from({ length: n }, (_, i) => {
+    const u = (i - (n - 1) / 2) / ((n - 1) / 2); // -1 (luz) … +1 (sombra)
+    if (u === 0) return base;
+    const lightness = clamp(l + (u < 0 ? -u * lightSpan : -u * darkSpan), 0.02, 0.98);
+    const saturation = clamp(s * (u < 0 ? 1 - 0.28 * -u : 1 + 0.18 * u), 0, 1);
+    return rgbToHex(...hslToRgb(shiftedHue(u), saturation, lightness));
+  });
+}
+
+/**
+ * Harmonias clássicas a partir da cor base (sempre incluída),
+ * mantendo saturação e luminosidade e girando o matiz:
+ * complementar (+180°), análoga (±30°), tríade (+120°/+240°),
+ * tétrade quadrada (+90°/+180°/+270°) e monocromática
+ * (5 tons claro → escuro, sem hue shifting).
+ */
+export function harmonies(hex) {
+  const { base } = hslOf(hex, 'harmonies');
+  const rot = (deg) => rotateHue(base, deg, 'harmonies');
+  return {
+    complementar: [base, rot(180)],
+    analoga: [rot(-30), base, rot(30)],
+    triade: [base, rot(120), rot(240)],
+    tetrade: [base, rot(90), rot(180), rot(270)],
+    monocromatica: colorRamp(base, 5, { hueShift: false }),
+  };
+}
+
+/** Mistura duas cores em sRGB; t=0 devolve A, t=1 devolve B. */
+export function mixColors(hexA, hexB, t = 0.5) {
+  const a = requireColor(hexA, 'mixColors');
+  const b = requireColor(hexB, 'mixColors');
+  const k = clamp(Number.isFinite(t) ? t : 0.5, 0, 1);
+  return rgbToHex(
+    a.r + (b.r - a.r) * k,
+    a.g + (b.g - a.g) * k,
+    a.b + (b.b - a.b) * k,
+  );
+}
+
+/** `steps` paradas de gradiente de A até B (pontas exatas). */
+export function gradientStops(hexA, hexB, steps = 5) {
+  const n = clamp(Math.round(steps) || 1, 1, 256);
+  if (n === 1) return [mixColors(hexA, hexB, 0)];
+  return Array.from({ length: n }, (_, i) => mixColors(hexA, hexB, i / (n - 1)));
+}
+
+// ---- Contraste WCAG 2.x ----
+/** Luminância relativa WCAG (0–1) de canais 0–255. */
+export function relativeLuminance(r, g, b) {
+  const lin = (v) => {
+    const c = clamp(v, 0, 255) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
+/** Razão de contraste WCAG entre duas cores (1 = igual, 21 = preto/branco). */
+export function contrastRatio(hexA, hexB) {
+  const a = requireColor(hexA, 'contrastRatio');
+  const b = requireColor(hexB, 'contrastRatio');
+  const la = relativeLuminance(a.r, a.g, a.b);
+  const lb = relativeLuminance(b.r, b.g, b.b);
+  const [hi, lo] = la >= lb ? [la, lb] : [lb, la];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+// ---- Simulação de daltonismo ----
+// Matrizes de dicromacia (severidade 1.0) de Machado, Oliveira &
+// Fernandes, "A Physiologically-based Model for Simulation of Color
+// Vision Deficiency" (IEEE TVCG, 2009) — família dos modelos de
+// Brettel, Viénot & Mollon (1997). Simplificação assumida: a matriz
+// é aplicada direto nos canais sRGB (sem linearizar), como fazem as
+// bibliotecas JS usuais; serve para conferir legibilidade, não como
+// modelo fisiológico exato. As linhas somam 1, então cinza não muda.
+const COLOR_BLIND_MATRICES = {
+  protan: [ // protanopia (sem cones L / vermelho)
+    [0.152286, 1.052583, -0.204868],
+    [0.114503, 0.786281, 0.099216],
+    [-0.003882, -0.048116, 1.051998],
+  ],
+  deutan: [ // deuteranopia (sem cones M / verde)
+    [0.367322, 0.860646, -0.227968],
+    [0.280085, 0.672501, 0.047413],
+    [-0.011820, 0.042940, 0.968881],
+  ],
+  tritan: [ // tritanopia (sem cones S / azul)
+    [1.255528, -0.076749, -0.178779],
+    [-0.078411, 0.930809, 0.147602],
+    [0.004733, 0.691367, 0.303900],
+  ],
+};
+const COLOR_BLIND_ALIASES = {
+  protan: 'protan', protanopia: 'protan',
+  deutan: 'deutan', deuteranopia: 'deutan',
+  tritan: 'tritan', tritanopia: 'tritan',
+};
+/** Simula como a cor é vista com daltonismo: 'protan'|'deutan'|'tritan'. */
+export function simulateColorBlindness(hex, type) {
+  const key = COLOR_BLIND_ALIASES[String(type).toLowerCase()];
+  if (!key) {
+    throw new Error(`simulateColorBlindness: tipo inválido "${type}" (use protan|deutan|tritan).`);
+  }
+  const { r, g, b } = requireColor(hex, 'simulateColorBlindness');
+  const m = COLOR_BLIND_MATRICES[key];
+  return rgbToHex(
+    m[0][0] * r + m[0][1] * g + m[0][2] * b,
+    m[1][0] * r + m[1][1] * g + m[1][2] * b,
+    m[2][0] * r + m[2][1] * g + m[2][2] * b,
+  );
 }
