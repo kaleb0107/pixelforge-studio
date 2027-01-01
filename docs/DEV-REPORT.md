@@ -222,3 +222,24 @@ no link publicado.
   usa `parseColor`/`formatHex`.
 - Favoritos/recentes são do aparelho (localStorage), não viajam no
   JSON do projeto.
+
+## 0.5.0 — Exportação de vídeo confiável
+
+Continuação da consulta ao Claude (limite liberou 20:00 de
+01/01/2027): ZIP de spikes recebido e conferido em sandbox (11/11),
+seção de armadilhas entregue, MediaRecorder não testado por ele.
+Integração com código/testes nossos (detalhe e tabela
+adotado/recusado em `docs/ARCHITECTURE.md`): WebM offline via
+WebCodecs com muxer EBML próprio (Duration+Cues), patch de Duration
+do MediaRecorder, Wake Lock, teto de canvas do celular com clamp de
+escala avisado, delays de GIF distribuídos.
+
+### Testes 0.5.0
+Suíte **205/205** (`npm test`), incluindo `tests/webm-export.test.js`
+(estrutura EBML relida, Cues apontando pros clusters, patch nos três
+caminhos, clamp, delays somando exato). Chromium headless real:
+offline VP9 160×90/60 frames/2,0s e MediaRecorder+patch 1,0s,
+ambos decodificados pelo ffmpeg. Limitações: offline sem áudio
+(rota com áudio é o tempo real), muxer monta o arquivo inteiro em
+memória (filme muito longo ainda pesa), Safari sem WebCodecs fica
+no MediaRecorder/GIF, teste no S21 FE pendente.

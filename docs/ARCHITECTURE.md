@@ -235,3 +235,41 @@ editor, e o conta-gotas devolve o alpha do pixel. Clique num swatch
 aplica como atual; clique direito manda para a anterior/secundária.
 Aplicar uma paleta pronta substitui a paleta do projeto via
 `setPalette` (o projeto salvo não ganha campo novo nesta rodada).
+
+## Rodada 0.5.0 — exportação de vídeo (continuação da consulta ao Claude)
+
+Em 01/01/2027 às 20:05, com o limite gratuito liberado, a conversa
+"PixelForge Studio: Cinematic e tilemap" foi retomada e o Claude
+entregou `pixelforge-spikes.zip` (camera/compose/tilemap/gif/webm +
+testes). Conferido por nós em sandbox isolado: **11/11 testes dele
+passaram**. Ele declarou que **não testou MediaRecorder no navegador**
+(ambiente sem browser/WebCodecs) — o ZIP traz saídas `.webm` de um
+teste em Chrome, mas o teste de verdade foi feito por nós (abaixo).
+**Nenhum código dele foi copiado** (sem licença); ideias adotadas com
+implementação e testes nossos:
+
+| Ideia dele | O que fizemos |
+|---|---|
+| WebCodecs offline como rota principal, MediaRecorder fallback | `js/ui/video-export.js` + muxer EBML nosso `js/core/webm.js` (Duration+Cues); botões no editor e no Cinematic, só com VideoEncoder presente |
+| WebM do MediaRecorder sem Duration/seek | `patchWebMDuration`: sobrescreve no lugar ou insere no Info quando não há SeekHead/Cues; senão devolve o original com motivo |
+| Nunca guardar todos os frames; gerar→codificar→descartar | loop offline um frame por vez, fila do encoder limitada (≤8), `framesMemoryBytes` para estimar |
+| Teto de canvas do iOS ~16,7M px | `js/core/export-guard.js`: clamp de escala GIF/WebM com aviso na UI |
+| Wake Lock na exportação; aba em 2º plano para timers | `acquireWakeLock` nas rotas em tempo real e offline |
+| Delays de GIF somando a duração certa | `distributeDelayCs` (erro acumulado) no encoder |
+| Tile flip flags/autotile, deadzone/lookahead | **não adotado nesta rodada**: tilemap/câmera atuais já cobrem o uso; fica para fase própria com UI |
+
+Armadilhas registradas (dele, conferidas): captureStream/MediaRecorder
+é tempo real e perde frame com a aba travada; mimeType/codec varia por
+navegador (sempre `isTypeSupported`/`isConfigSupported` + fallback);
+compor na resolução lógica e ampliar só na saída; muxer acumulando
+chunks copia tudo ao concatenar (vídeos grandes pedem Blob por partes —
+nosso muxer monta um Uint8Array único, limitação conhecida para filmes
+longos); preview pula frame pelo relógio, exportação nunca; partículas
+como função de (seed, t) para scrubbing bater com a exportação (já era
+assim no cinematic).
+
+Teste real nosso em Chromium headless (2027-01-01): offline VP9
+160×90, 60 frames a 30fps em ~148ms, arquivo de 2.212 bytes com
+duração 2,000s no ffprobe e decode limpo no ffmpeg; MediaRecorder
+VP9 real de 1s saiu sem Duration, o patch inseriu e o ffprobe leu
+1,000s. No S21 FE do Kaleb ainda não foi testado.
