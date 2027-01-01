@@ -23,3 +23,22 @@ Primeira versão funcional completa:
 - Painel de IA modular (OpenAI-compatible), sem simulação.
 - Tema escuro/claro, layout responsivo com gavetas no celular.
 - Testes automatizados da lógica pura (`node --test`).
+
+## 0.2.0 — Sistema híbrido (2027-01-01)
+
+- Pixel Processing Engine completo (`js/core/processing.js`): pipeline
+  por etapas, grade, Sobel/contorno, componentes conectados, remoção de
+  fundo, rampas, presets 8/16/32/HD; aba Foto com comparador
+  original × processado e personalizado salvo.
+- Editor: laço, pattern brush, outline, shading, espelhar/girar/copiar/
+  colar/escalar seleção, recortar/redimensionar canvas, grupos de
+  camadas, aba Studio, topo mobile compacto.
+- IA real por padrão: Pollinations gratuito sem chave (logo e rate limit
+  avisados, 402 honesto, variações por seed), provedor personalizado
+  mantido, local/ONNX não conectado sem fingir. Teste real 1× registrado
+  em `docs/research-assets/ai-*`.
+- Referências de personagem com paleta/seed/validação numérica de
+  consistência, salvas no projeto.
+- Animação procedural rotulada (idle/walk/run/jump/fall/attack/hit/death)
+  com validação de frames.
+- E2E automatizado; suíte 71/71. Detalhes em `docs/DEV-REPORT.md`.

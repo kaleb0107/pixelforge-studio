@@ -1,1 +1,11 @@
-{"description":"Estúdio open source de pixel art e animação no navegador. Zero dependências.","license":"MIT","name":"pixelforge-studio","scripts":{"start":"python3 -m http.server 8765","test":"node --test "tests/*.test.js""},"type":"module","version":"0.1.0"}
+{
+  "name": "pixelforge-studio",
+  "version": "0.2.0",
+  "description": "Estúdio open source de pixel art e animação no navegador. Zero dependências.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "start": "python3 -m http.server 8765",
+    "test": "node --test \"tests/*.test.js\""
+  }
+}

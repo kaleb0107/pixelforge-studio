@@ -73,22 +73,22 @@
   </section>
 
   <footer class="home-foot">
-    <p>Fase 1: editor completo, camadas, animação, 20 estilos, foto→pixel, PNG/spritesheet/GIF/WebM e painel de IA para conectar seu próprio provedor. Sem conta, sem servidor: seu projeto fica no seu aparelho.</p>
+    <p>Fase 2: editor completo, camadas com grupos, laço/padrão/contorno/sombra, aba Studio (transformações, referência de personagem, animação procedural), pipeline foto→pixel com presets, IA gratuita sem chave (Pollinations) ou seu provedor, PNG/spritesheet/GIF/WebM. Sem conta: seu projeto fica no seu aparelho.</p>
   </footer>
 </main>
 
 <!-- ============ EDITOR ============ -->
 <div id="editor" hidden>
   <header class="topbar">
-    <button id="back-home" class="btn ghost" type="button" title="Voltar à tela inicial">Início</button>
+    <button id="back-home" class="btn ghost icon-only" type="button" title="Voltar à tela inicial" aria-label="Voltar à tela inicial"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-6v-6H10v6H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span class="btn-label">Início</span></button>
     <input id="project-name" type="text" value="Sem título" aria-label="Nome do projeto">
     <span id="autosave-status" class="autosave" title="Salvamento automático neste aparelho">—</span>
     <div class="spacer"></div>
-    <button id="undo-btn" class="btn ghost" type="button" title="Desfazer (Ctrl+Z)">Desfazer</button>
-    <button id="redo-btn" class="btn ghost" type="button" title="Refazer (Ctrl+Shift+Z)">Refazer</button>
-    <button id="save-btn" class="btn" type="button">Salvar projeto</button>
-    <label class="btn ghost file-btn">Abrir<input id="open-file" type="file" accept=".json,application/json" hidden></label>
-    <button id="theme-btn" class="btn ghost" type="button">Tema</button>
+    <button id="undo-btn" class="btn ghost icon-only" type="button" title="Desfazer (Ctrl+Z)" aria-label="Desfazer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5L4 9l4 4M4 9h9a6 6 0 0 1 0 12h-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="btn-label">Desfazer</span></button>
+    <button id="redo-btn" class="btn ghost icon-only" type="button" title="Refazer (Ctrl+Shift+Z)" aria-label="Refazer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5l4 4-4 4M20 9h-9a6 6 0 0 0 0 12h3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="btn-label">Refazer</span></button>
+    <button id="save-btn" class="btn icon-only" type="button" title="Salvar projeto (JSON)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h11l3 3v15H5zM8 3v5h7V3M8 21v-7h8v7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span class="btn-label">Salvar</span></button>
+    <label class="btn ghost file-btn icon-only" title="Abrir projeto JSON"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span class="btn-label">Abrir</span><input id="open-file" type="file" accept=".json,application/json" hidden></label>
+    <button id="theme-btn" class="btn ghost icon-only" type="button" title="Alternar tema claro/escuro" aria-label="Alternar tema"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14A8 8 0 1 1 10 4a6.5 6.5 0 0 0 10 10z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span class="btn-label">Tema</span></button>
   </header>
 
   <div class="workarea">
@@ -110,6 +110,7 @@
       <div class="tabs" role="tablist">
         <button type="button" data-tab="color" class="tab active">Cor</button>
         <button type="button" data-tab="layers" class="tab">Camadas</button>
+        <button type="button" data-tab="studio" class="tab">Studio</button>
         <button type="button" data-tab="photo" class="tab">Foto</button>
         <button type="button" data-tab="ai" class="tab">IA</button>
         <button type="button" data-tab="export" class="tab">Exportar</button>
@@ -151,7 +152,21 @@
           <label class="check"><input id="sym-h" type="checkbox"> Simetria horizontal</label>
           <label class="check"><input id="sym-v" type="checkbox"> Simetria vertical</label>
         </div>
-        <p class="hint">Atalhos: B pincel · E borracha · L linha · R retângulo · O elipse · G balde · I conta-gotas · M seleção · H mover tela · X trocar cores · [ ] tamanho · Ctrl+Z desfazer.</p>
+        <h4>Pincel de padrão (P)</h4>
+        <div class="row">
+          <label class="field grow">Padrão
+            <select id="pattern-select">
+              <option value="xadrez">Xadrez</option>
+              <option value="pontos">Pontos</option>
+              <option value="listras">Listras</option>
+              <option value="tijolo">Tijolo</option>
+              <option value="cruz">Cruz</option>
+            </select>
+          </label>
+          <canvas id="pattern-preview" width="32" height="32" title="Prévia do padrão (cor primária)" aria-label="Prévia do padrão"></canvas>
+        </div>
+        <p class="hint">Com o pincel de padrão, só pinta onde o padrão manda: clique esquerdo usa a cor primária, botão direito a secundária. O padrão encaixa no canvas inteiro, sem costura entre traços.</p>
+        <p class="hint">Atalhos: B pincel · E borracha · D dithering · P padrão · C contorno · J escurecer · Shift+J clarear · L linha · Shift+L laço · R retângulo · O elipse · G balde · I conta-gotas · M seleção · H mover tela · X trocar cores · [ ] tamanho · Ctrl+C/Ctrl+V copiar/colar seleção · Ctrl+Z desfazer · Esc limpa seleção.</p>
       </section>
 
       <section class="tab-page" data-page="layers" hidden>
@@ -165,19 +180,109 @@
         <p class="hint">Camadas são compartilhadas entre os frames: criar, excluir ou reordenar vale para a animação inteira. Desenhar muda só o frame atual.</p>
       </section>
 
+      <section class="tab-page" data-page="studio" hidden>
+        <h4>Transformações</h4>
+        <p class="hint" id="studio-selection-info">Sem seleção: use M (retângulo) ou Shift+L (laço) no canvas. Arrastar dentro da seleção move os pixels.</p>
+        <div class="row wrap">
+          <button id="tf-flip-h" class="btn small" type="button" title="Espelhar a camada ativa esquerda↔direita (frame atual)">Espelhar camada ↔</button>
+          <button id="tf-flip-v" class="btn small" type="button" title="Espelhar a camada ativa cima↔baixo (frame atual)">Espelhar camada ↕</button>
+          <button id="tf-rotate" class="btn small" type="button" title="Girar a seleção 90° no sentido horário">Girar seleção 90°</button>
+          <button id="tf-rotate-ccw" class="btn small ghost" type="button" title="Girar a seleção 90° no sentido anti-horário">Girar −90°</button>
+          <button id="tf-copy" class="btn small" type="button" title="Copiar seleção (Ctrl+C)">Copiar seleção</button>
+          <button id="tf-paste" class="btn small" type="button" title="Colar seleção (Ctrl+V)">Colar</button>
+          <button id="tf-scale2" class="btn small" type="button" title="Escalar a seleção ×2 (vizinho mais próximo, sem borrar)">Seleção ×2</button>
+          <button id="tf-scale-half" class="btn small" type="button" title="Escalar a seleção ÷2 (vizinho mais próximo)">Seleção ÷2</button>
+          <button id="tf-crop" class="btn small" type="button" title="Recortar o canvas inteiro (todos os frames/camadas) para a caixa da seleção">Recortar canvas p/ seleção</button>
+        </div>
+        <div class="row wrap">
+          <label>Largura <input id="canvas-w" type="number" min="1" max="1024"></label>
+          <label>Altura <input id="canvas-h" type="number" min="1" max="1024"></label>
+          <button id="tf-resize" class="btn small" type="button" title="Redimensiona o canvas sem escalar a arte: cresce com transparente, encolhe recortando (âncora canto superior esquerdo)">Redimensionar canvas</button>
+        </div>
+        <p class="hint" id="studio-status" role="status"></p>
+
+        <h4>Grupos de camadas</h4>
+        <div class="row">
+          <input id="group-name" type="text" placeholder="Nome do grupo" class="grow" aria-label="Nome do novo grupo">
+          <button id="group-add" class="btn small" type="button">Criar grupo</button>
+        </div>
+        <div id="group-list" class="group-list"></div>
+        <label class="field">Grupo da camada ativa
+          <select id="layer-group-select"></select>
+        </label>
+        <p class="hint">Grupo invisível esconde as camadas dele; a opacidade do grupo multiplica a das camadas. Excluir o grupo só desagrupa — não apaga camada. A ordem de desenho continua a da pilha.</p>
+
+        <h4>Personagem / referência</h4>
+        <label class="field">Nome do personagem
+          <input id="ref-name" type="text" placeholder="ex.: Cavaleiro">
+        </label>
+        <label class="field">Descrição visual
+          <input id="ref-description" type="text" placeholder="ex.: capa vermelha, espada azul, cabelo preto">
+        </label>
+        <label class="field">Notas (o que não pode mudar)
+          <textarea id="ref-notes" rows="2" placeholder="ex.: capa sempre vermelha, sem capacete"></textarea>
+        </label>
+        <button id="ref-save" class="btn small" type="button" title="Salva o frame atual como referência: paleta vinculada + imagem do frame, dentro do projeto">Salvar referência do frame atual</button>
+        <label class="field">Ação/pose para o prompt
+          <input id="ref-action" type="text" placeholder="ex.: andando para a direita, pose de ataque">
+        </label>
+        <div id="ref-list" class="ref-list"></div>
+        <p class="hint" id="ref-status" role="status">A referência guarda paleta, imagem e seed base no projeto. “Usar no prompt IA” preenche o prompt e a seed; “Validar” mede o frame atual contra a referência (score, silhueta IoU, paleta, centroide). É medição para comparar candidatos — modelo sem controle de identidade pode mudar o desenho mesmo assim.</p>
+
+        <h4>Animação assistida (procedural, não é IA)</h4>
+        <p class="hint">Gera frames transformando o desenho atual de verdade (sobe/desce, squash, inclinação, giro) — o corpo inteiro se move como bloco, membros não se mexem sozinhos. É ponto de partida editável, rotulado procedural porque não é IA.</p>
+        <div class="row wrap">
+          <label class="field grow">Ação
+            <select id="proc-action">
+              <option value="idle">Parado / respirando (idle)</option>
+              <option value="walk">Andando (walk)</option>
+              <option value="run">Correndo (run)</option>
+              <option value="jump">Pulando (jump)</option>
+              <option value="fall">Caindo (fall)</option>
+              <option value="attack">Atacando (attack)</option>
+              <option value="hit">Levando golpe (hit)</option>
+              <option value="death">Morrendo (death)</option>
+            </select>
+          </label>
+          <label>Frames <input id="proc-frames" type="number" min="2" max="24" value="6"></label>
+        </div>
+        <div class="row wrap">
+          <button id="proc-add" class="btn small" type="button" title="Mantém os frames atuais e adiciona os gerados logo depois do frame atual, na camada ativa">Adicionar frames gerados após o atual</button>
+          <button id="proc-replace" class="btn small ghost danger" type="button" title="Apaga todos os frames atuais e deixa só os gerados (dá para desfazer com Ctrl+Z)">Substituir todos os frames pelos gerados</button>
+        </div>
+        <p class="hint" id="proc-report" role="status"></p>
+      </section>
+
       <section class="tab-page" data-page="photo" hidden>
-        <p class="hint">Transforma uma foto em pixel art de verdade: reduz, quantiza as cores (median cut + k-means) e aplica dithering no seu aparelho.</p>
+        <p class="hint">Pipeline foto→pixel no seu aparelho: preset ou etapas ligáveis (remover fundo, limpar artefatos, contorno, grade automática, trava de paleta), com prévia e comparação antes de aplicar. A imagem original nunca é destruída.</p>
         <label class="btn file-btn">Escolher imagem
           <input id="photo-file" type="file" accept="image/*" hidden>
         </label>
         <div id="photo-controls" hidden>
-          <canvas id="photo-preview" width="192" height="192"></canvas>
+          <div class="compare" id="photo-compare">
+            <canvas id="photo-original" width="192" height="192" aria-label="Imagem original"></canvas>
+            <canvas id="photo-preview" width="192" height="192" aria-label="Imagem processada"></canvas>
+            <span class="compare-tag left">Original</span>
+            <span class="compare-tag right">Processado</span>
+          </div>
+          <label class="field">Comparar original × processado
+            <input id="photo-compare-range" type="range" min="0" max="100" value="50">
+          </label>
+          <label class="field">Preset
+            <select id="photo-preset">
+              <option value="8-bit">8-bit — sprite pequeno, Bayer, contorno</option>
+              <option value="16-bit" selected>16-bit — RPG, 64px, Bayer suave, contorno</option>
+              <option value="32-bit">32-bit — detalhado, Floyd, sem contorno</option>
+              <option value="HD">HD — alta resolução, Floyd leve</option>
+              <option value="custom">Personalizado (salvo neste aparelho)</option>
+            </select>
+          </label>
           <div class="row">
             <label>Largura <input id="photo-w" type="number" min="4" max="512"></label>
             <label>Altura <input id="photo-h" type="number" min="4" max="512"></label>
           </div>
-          <label class="field">Número de cores <span id="photo-colors-label">16</span>
-            <input id="photo-colors" type="range" min="2" max="64" value="16">
+          <label class="field">Número de cores <span id="photo-colors-label">32</span>
+            <input id="photo-colors" type="range" min="2" max="128" value="32">
           </label>
           <label class="field">Dithering
             <select id="photo-dither">
@@ -187,48 +292,100 @@
               <option value="none">Nenhum</option>
             </select>
           </label>
+          <label class="field">Intensidade do dithering <span id="photo-dither-intensity-label">40%</span>
+            <input id="photo-dither-intensity" type="range" min="0" max="100" value="40">
+          </label>
           <label class="field">Contraste <span id="photo-contrast-label">0</span>
             <input id="photo-contrast" type="range" min="-80" max="80" value="0">
           </label>
           <label class="field">Saturação <span id="photo-sat-label">0</span>
             <input id="photo-sat" type="range" min="-100" max="100" value="0">
           </label>
-          <label class="check"><input id="photo-refine" type="checkbox" checked> Refinamento k-means (preserva cores minoritárias; desligue se uma cor dominante ficar deslocada)</label>
-          <label class="check"><input id="photo-outline" type="checkbox"> Contorno escuro nas bordas</label>
-          <p class="hint">Atkinson tende a escurecer a imagem (característica do algoritmo). Transparência é binarizada: pixel semitransparente vira opaco ou transparente.</p>
-          <label class="check"><input id="photo-use-palette" type="checkbox"> Usar paleta do estilo atual</label>
-          <label class="check"><input id="photo-resize" type="checkbox"> Redimensionar o projeto para o tamanho da foto</label>
+          <label class="field">Sombras <span id="photo-shadow-label">0</span>
+            <input id="photo-shadow" type="range" min="-100" max="100" value="0">
+          </label>
+          <h4>Etapas do pipeline</h4>
+          <label class="check"><input id="photo-remove-bg" type="checkbox"> Remover fundo (a partir das bordas)</label>
+          <label class="check"><input id="photo-artifacts" type="checkbox" checked> Limpar artefatos (pontinhos isolados)</label>
+          <div class="row wrap">
+            <label class="check"><input id="photo-outline" type="checkbox" checked> Contorno (cor secundária)</label>
+            <label>Espessura <input id="photo-outline-thickness" type="number" min="1" max="4" value="1"></label>
+          </div>
+          <label class="check"><input id="photo-grid" type="checkbox"> Grade automática (recupera pixel art ampliada)</label>
+          <label class="check"><input id="photo-palette-lock" type="checkbox"> Trava de paleta do estilo atual</label>
+          <p class="hint">Transparência é binarizada: pixel semitransparente vira opaco ou transparente. Atkinson tende a escurecer (característica do algoritmo). Mexer em qualquer controle vira “Personalizado” e fica salvo neste aparelho.</p>
+          <label class="check"><input id="photo-resize" type="checkbox"> Redimensionar o projeto para o tamanho da foto ao aplicar</label>
           <button id="photo-apply" class="btn primary" type="button">Aplicar como nova camada</button>
-          <p class="hint" id="photo-status"></p>
+          <p class="hint" id="photo-status" role="status"></p>
         </div>
       </section>
 
       <section class="tab-page" data-page="ai" hidden>
-        <p class="hint">Conecte <strong>seu</strong> provedor compatível com a API da OpenAI (endpoint <code>/images/generations</code>). Sem provedor configurado, nada é gerado — o PixelForge não simula IA.</p>
-        <p id="ai-status" class="ai-status" role="status">Nenhum modelo conectado.</p>
-        <label class="field">Endpoint base (ex.: https://api.openai.com/v1)
-          <input id="ai-endpoint" type="url" placeholder="https://…/v1" autocomplete="off">
+        <p class="hint">Geração de imagem de verdade, sem simulação: o resultado cai na aba Foto para processar e virar camada.</p>
+        <label class="field">Provedor
+          <select id="ai-provider">
+            <option value="pollinations" selected>Pollinations Classic — grátis, sem chave</option>
+            <option value="custom">Provedor próprio (compatível com OpenAI)</option>
+            <option value="local-onnx" disabled>Modelo local (ONNX) — não conectado</option>
+          </select>
         </label>
-        <label class="field">Modelo
-          <input id="ai-model" type="text" placeholder="nome do modelo de imagem" autocomplete="off">
-        </label>
-        <label class="field">Chave de API (fica só neste aparelho)
-          <input id="ai-key" type="password" placeholder="sk-…" autocomplete="off">
-        </label>
+        <p class="hint">Modelo local (ONNX) está desabilitado porque nenhum modelo foi baixado/carregado neste aparelho — não fingimos gerar.</p>
+        <p id="ai-status" class="ai-status" role="status">Pollinations pronto: grátis, sem chave.</p>
+        <fieldset id="ai-custom-fields" hidden>
+          <legend>Seu provedor</legend>
+          <label class="field">Endpoint base (ex.: https://api.openai.com/v1)
+            <input id="ai-endpoint" type="url" placeholder="https://…/v1" autocomplete="off">
+          </label>
+          <label class="field">Modelo
+            <input id="ai-model" type="text" placeholder="nome do modelo de imagem" autocomplete="off">
+          </label>
+          <label class="field">Chave de API (fica só neste aparelho)
+            <input id="ai-key" type="password" placeholder="sk-…" autocomplete="off">
+          </label>
+        </fieldset>
         <div class="row">
           <button id="ai-save" class="btn small" type="button">Salvar configuração</button>
           <button id="ai-clear" class="btn small ghost danger" type="button">Apagar chave</button>
         </div>
         <label class="field">Prompt
-          <textarea id="ai-prompt" rows="3" placeholder="um cavaleiro pixel art, fundo transparente…"></textarea>
+          <textarea id="ai-prompt" rows="3" placeholder="um cavaleiro pixel art, capa vermelha…"></textarea>
         </label>
-        <label class="field">Tamanho pedido ao provedor
-          <select id="ai-size">
-            <option>1024x1024</option><option>512x512</option><option>256x256</option>
-          </select>
-        </label>
-        <button id="ai-generate" class="btn primary" type="button" disabled>Gerar e converter para pixel</button>
-        <p class="hint">A imagem gerada passa pela mesma conversão foto→pixel (aba Foto) e entra como nova camada. Erros do provedor são mostrados como vieram.</p>
+        <div class="row wrap">
+          <label class="field grow">Categoria
+            <select id="ai-category">
+              <option value="character">Personagem</option>
+              <option value="sprite" selected>Sprite</option>
+              <option value="item">Item</option>
+              <option value="icon">Ícone</option>
+              <option value="tile">Tile / textura</option>
+              <option value="background">Fundo</option>
+              <option value="portrait">Retrato</option>
+              <option value="scene">Cena</option>
+            </select>
+          </label>
+          <label class="field grow">Estilo
+            <select id="ai-style"></select>
+          </label>
+        </div>
+        <div class="row wrap">
+          <label>Seed <input id="ai-seed" type="number" placeholder="aleatória" title="Mesma seed + mesmo prompt = mesma imagem. Variação = seed+1."></label>
+          <label>Tamanho
+            <select id="ai-size">
+              <option value="512x512" selected>512×512</option>
+              <option value="768x768">768×768</option>
+              <option value="512x768">512×768</option>
+              <option value="768x512">768×512</option>
+              <option value="256x256">256×256</option>
+              <option value="1024x1024">1024×1024</option>
+            </select>
+          </label>
+        </div>
+        <label class="check"><input id="ai-crop-border" type="checkbox" checked> Recortar borda inferior (remove o logo do Pollinations)</label>
+        <div class="row wrap">
+          <button id="ai-generate" class="btn primary" type="button">Gerar e converter para pixel</button>
+          <button id="ai-variation" class="btn" type="button" title="Gera uma variação: mesma coisa, seed+1. Um por clique, sem loop (respeita o limite do plano gratuito).">Gerar variação (seed+1)</button>
+        </div>
+        <p class="hint">Pollinations gratuito: sem chave, imagem com logo pequeno no canto inferior (o recorte acima remove a faixa), limite de ~1 imagem a cada 45s por IP — se exceder, o provedor responde 402 e mostramos quanto esperar. Erros são mostrados como vieram, sem retry automático.</p>
       </section>
 
       <section class="tab-page" data-page="export" hidden>
@@ -294,6 +451,7 @@
     <button type="button" data-open="tools">Ferramentas</button>
     <button type="button" data-open="color">Cor</button>
     <button type="button" data-open="layers">Camadas</button>
+    <button type="button" data-open="studio">Studio</button>
     <button type="button" data-open="photo">Foto</button>
     <button type="button" data-open="export">Exportar</button>
   </nav>

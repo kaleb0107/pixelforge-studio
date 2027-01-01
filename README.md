@@ -23,7 +23,7 @@ Testes da lógica pura (Node ≥ 18, sem instalar pacotes):
 node --test "tests/*.test.js"
 ```
 
-## O que funciona de verdade (Fase 1)
+## O que funciona de verdade (0.2.0 — sistema híbrido)
 
 - **4 modalidades** com presets reais: Game Asset (64×64), Animation
   (48×48, 4 frames), Cinematic (256×144 + prévia de parallax/câmera),
@@ -55,12 +55,23 @@ node --test "tests/*.test.js"
   metadados (colunas, espaçamento, borda, escala configuráveis); GIF
   animado com encoder próprio (GIF89a + LZW, transparência, loop); WebM
   via MediaRecorder quando o navegador confirma suporte.
-- **Painel de IA honesto**: provedor modular compatível com a API da
-  OpenAI (`POST {endpoint}/images/generations`), endpoint/modelo/chave
-  configuráveis guardados só no aparelho. Sem provedor, mostra
-  "nenhum modelo conectado" e não gera nada — **sem IA simulada**.
-  Com provedor, a imagem gerada passa pela conversão foto→pixel e vira
-  uma camada; erros do provedor são mostrados como vieram.
+- **IA real sem chave por padrão**: Pollinations Classic gratuito
+  (logo no canto e limite ~1 imagem/45s avisados na tela, recorte de
+  borda ligável, variações por seed, erro 402 com espera honesta).
+  Provedor personalizado OpenAI-compatível opcional (chave só no
+  aparelho); modelo local/ONNX marcado não conectado — **sem IA
+  simulada**. A imagem gerada passa pelo pipeline de processamento e
+  vira camada editável.
+- **Pixel Processing Engine**: pipeline por etapas ligáveis (grade,
+  remoção de fundo, alpha, ajustes, quantização, dithering com
+  intensidade, artefatos, contorno), presets 8/16/32/HD + personalizado,
+  comparador original × processado.
+- **Editor completo**: laço, pattern brush, outline, shading, grupos de
+  camadas, transformações de seleção/canvas, aba Studio.
+- **Personagem/referência**: paleta vinculada, seed base, validação
+  numérica de consistência (mede, não promete identidade perfeita).
+- **Animação assistida procedural** (rotulada, não é IA): idle/walk/run/
+  jump/fall/attack/hit/death + validação de frames.
 - **Responsivo**: painéis laterais no desktop; gavetas + barra inferior
   no celular, desenho por toque (Pointer Events).
 - **Tema escuro (padrão) e claro.**
@@ -69,13 +80,14 @@ node --test "tests/*.test.js"
 
 - Timeline de vídeo/cinematic completa (a prévia de parallax + câmera é
   o que existe; edição de vídeo é fase futura).
-- Geração/animação por IA embutida ou modelo local — só o seu provedor.
+- Modelo de IA local embutido (ONNX) — provedor gratuito/personalizado já funciona.
 - Tilemap, plugins, colaboração em tempo real, conta/nuvem.
 - Pincéis texturizados, camadas de ajuste, modos de mesclagem além de
   opacidade normal.
 
-Veja `docs/ARCHITECTURE.md` para modelo de dados, decisões e limitações,
-e `docs/RESEARCH.md` para a pesquisa técnica.
+Veja `docs/DEV-REPORT.md` para o estado por fase, `docs/ARCHITECTURE.md`
+para modelo de dados/decisões/limitações e `docs/RESEARCH.md` para a
+pesquisa técnica.
 
 ## Licença
 
