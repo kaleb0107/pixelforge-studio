@@ -31,6 +31,9 @@ import { mountGifImport } from './gif-import.js';
 import { mountColorPanel } from './color-panel.js';
 import { migrateFilm } from '../core/cinematic.js';
 import { serializeTilemap, deserializeTilemap } from '../core/tilemap.js';
+import { clampExportScale } from '../core/export-guard.js';
+import { patchWebMDuration } from '../core/webm.js';
+import { exportWebMOffline, webCodecsSupported, acquireWakeLock } from './video-export.js';
 
 const $ = (id) => document.getElementById(id);
 const MODES = {
@@ -2082,7 +2085,9 @@ $('export-sheet').addEventListener('click', async () => {
 });
 $('export-gif').addEventListener('click', () => {
   const p = state.project;
-  const scale = Math.max(1, Math.min(16, Number($('gif-scale').value) || 1));
+  const requestedScale = Math.max(1, Math.min(16, Number($('gif-scale').value) || 1));
+  const guard = clampExportScale(p.width, p.height, requestedScale);
+  const scale = guard.scale;
   try {
     const frames = p.frames.map((frame, i) => ({
       // GIF só tem transparência de 1 bit: alpha < 128 some, resto opaco.
@@ -2092,7 +2097,8 @@ $('export-gif').addEventListener('click', () => {
     }));
     const gif = encodeGIF(frames, p.width, p.height, { scale, loop: p.settings.loop !== false });
     download(new Blob([gif], { type: 'image/gif' }), `${slug(p.name)}.gif`);
-    $('export-status').textContent = `GIF ${p.width * scale}×${p.height * scale}, ${p.frames.length} frame(s), baixado.`;
+    $('export-status').textContent = `GIF ${p.width * scale}×${p.height * scale}, ${p.frames.length} frame(s), baixado.`
+      + (guard.clamped ? ` Escala reduzida de ${guard.requested}× para ${scale}× pelo teto de canvas do celular.` : '');
   } catch (err) {
     $('export-status').textContent = `GIF falhou: ${err.message}`;
   }
@@ -2103,7 +2109,9 @@ const webmType = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'
 if (webmType) $('export-webm').hidden = false;
 $('export-webm').addEventListener('click', async () => {
   const p = state.project;
-  const scale = Math.max(1, Math.min(8, Number($('gif-scale').value) || 2));
+  const guard = clampExportScale(p.width, p.height,
+    Math.max(1, Math.min(8, Number($('gif-scale').value) || 2)));
+  const scale = guard.scale;
   const canvas = document.createElement('canvas');
   canvas.width = p.width * scale;
   canvas.height = p.height * scale;
@@ -2114,8 +2122,9 @@ $('export-webm').addEventListener('click', async () => {
   const chunks = [];
   recorder.ondataavailable = (e) => chunks.push(e.data);
   const done = new Promise((resolve) => { recorder.onstop = resolve; });
+  const releaseWakeLock = await acquireWakeLock();
   recorder.start();
-  $('export-status').textContent = 'Gravando WebM em tempo real…';
+  $('export-status').textContent = 'Gravando WebM em tempo real… não troque de aba.';
   for (let i = 0; i < p.frames.length; i++) {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(cellsToCanvas(compositeFrame(p, i), p.width, p.height, scale), 0, 0);
@@ -2124,8 +2133,54 @@ $('export-webm').addEventListener('click', async () => {
   }
   recorder.stop();
   await done;
-  download(new Blob(chunks, { type: 'video/webm' }), `${slug(p.name)}.webm`);
-  $('export-status').textContent = 'WebM baixado.';
+  releaseWakeLock();
+  const totalMs = p.frames.reduce((sum, f) => sum + (f.durationMs || Math.round(1000 / p.fps)), 0);
+  let blob = new Blob(chunks, { type: 'video/webm' });
+  try {
+    const patched = patchWebMDuration(new Uint8Array(await blob.arrayBuffer()), totalMs);
+    if (patched.patched) blob = new Blob([patched.bytes], { type: 'video/webm' });
+  } catch { /* mantém o original */ }
+  download(blob, `${slug(p.name)}.webm`);
+  $('export-status').textContent = 'WebM baixado.'
+    + (guard.clamped ? ` Escala reduzida de ${guard.requested}× para ${scale}× pelo teto de canvas do celular.` : '');
+});
+
+// WebM offline (WebCodecs): frame a frame, sem tempo real, com seek.
+// Só aparece se o navegador tiver VideoEncoder de verdade.
+if (webCodecsSupported()) $('export-webm-offline').hidden = false;
+$('export-webm-offline').addEventListener('click', async () => {
+  const p = state.project;
+  const guard = clampExportScale(p.width, p.height,
+    Math.max(1, Math.min(8, Number($('gif-scale').value) || 2)));
+  const scale = guard.scale;
+  const timesMs = [];
+  let acc = 0;
+  for (const frame of p.frames) {
+    timesMs.push(acc);
+    acc += frame.durationMs || Math.round(1000 / p.fps);
+  }
+  const fps = Math.max(1, Math.round(1000 / (acc / Math.max(1, p.frames.length))));
+  try {
+    $('export-status').textContent = 'Codificando WebM offline…';
+    const { blob, codec } = await exportWebMOffline({
+      width: p.width * scale, height: p.height * scale, fps,
+      timesMs, durationMs: acc,
+      renderFrame: (canvas, _ms, i) => {
+        const ctx = canvas.getContext('2d');
+        ctx.imageSmoothingEnabled = false;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(cellsToCanvas(compositeFrame(p, i), p.width, p.height, scale), 0, 0);
+      },
+      onProgress: (doneCount, totalCount) => {
+        $('export-status').textContent = `Codificando WebM offline… frame ${doneCount}/${totalCount}`;
+      },
+    });
+    download(blob, `${slug(p.name)}.webm`);
+    $('export-status').textContent = `WebM offline (${codec.toUpperCase()}) baixado.`
+      + (guard.clamped ? ` Escala reduzida de ${guard.requested}× para ${scale}× pelo teto de canvas do celular.` : '');
+  } catch (err) {
+    $('export-status').textContent = `WebM offline falhou: ${err.message}`;
+  }
 });
 
 // ---------- módulos 0.3.0: cinematic, tilemap, pro tools, GIF ----------

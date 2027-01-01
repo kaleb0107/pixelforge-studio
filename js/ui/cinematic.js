@@ -27,6 +27,9 @@ import {
 import { compositeFrame } from '../core/project.js';
 import { encodeGIF } from '../core/gif.js';
 import { rgbToHex } from '../core/color.js';
+import { patchWebMDuration } from '../core/webm.js';
+import { validateExportSize } from '../core/export-guard.js';
+import { exportWebMOffline, webCodecsSupported, acquireWakeLock } from './video-export.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g,
   (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -144,6 +147,7 @@ export function mountCinematic(container, ctx = {}) {
     </div>
     <div class="pf-cine-row">
       <button class="btn small primary" type="button" data-act="export-webm">Exportar WebM</button>
+      <button class="btn small" type="button" data-act="export-webm-offline" hidden>WebM offline (rápido, sem áudio)</button>
       <button class="btn small" type="button" data-act="export-gif">Exportar GIF</button>
       <button class="btn small" type="button" data-act="export-png">Sequência PNG</button>
       <button class="btn small ghost" type="button" data-act="export-json">Filme (.json)</button>
@@ -162,8 +166,13 @@ export function mountCinematic(container, ctx = {}) {
     webmBtn.disabled = true;
     webmBtn.title = 'Este navegador não suporta MediaRecorder/captureStream.';
   }
+  const offlineBtn = q('[data-act="export-webm-offline"]');
+  if (webCodecsSupported()) offlineBtn.hidden = false;
   q('[data-role="export-notes"]').textContent =
     'WebM grava em tempo real (dura o tempo do filme) na resolução cheia, com áudio se houver e o navegador deixar misturar. '
+    + (webCodecsSupported()
+      ? 'WebM offline codifica frame a frame (mais rápido que tempo real, com seek, sem áudio). '
+      : 'Este navegador não tem WebCodecs, então não há exportação offline rápida aqui. ')
     + 'GIF sai reduzido (máx. 320px de largura, máx. 12fps) e sem áudio. '
     + 'Sequência PNG baixa um manifesto .json + PNGs numerados, um download por frame — o navegador pode pedir permissão para vários downloads (sem lib de zip aqui).';
 
@@ -415,7 +424,7 @@ export function mountCinematic(container, ctx = {}) {
   const canvasBlob = (c) => new Promise((resolve) => c.toBlob(resolve, 'image/png'));
   function setExporting(next) {
     exporting = next;
-    for (const act of ['export-webm', 'export-gif', 'export-png', 'export-json']) {
+    for (const act of ['export-webm', 'export-webm-offline', 'export-gif', 'export-png', 'export-json']) {
       const btn = q(`[data-act="${act}"]`);
       if (btn) btn.disabled = next || (act === 'export-webm' && !webmType);
     }
@@ -451,7 +460,8 @@ export function mountCinematic(container, ctx = {}) {
     recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
     const done = new Promise((resolve) => { recorder.onstop = resolve; });
     const total = totalDurationMs(film);
-    status(`Gravando WebM em tempo real (${fmtTime(total)})…`);
+    const releaseWakeLock = await acquireWakeLock();
+    status(`Gravando WebM em tempo real (${fmtTime(total)})… não troque de aba.`);
     renderFilmFrame(cctx, film, 0, assets);
     recorder.start(250);
     if (exportAudio) { try { await audioCtx.resume(); await exportAudio.play(); } catch { /* segue sem som */ } }
@@ -467,11 +477,50 @@ export function mountCinematic(container, ctx = {}) {
     });
     recorder.stop();
     await done;
+    releaseWakeLock();
     if (exportAudio) exportAudio.pause();
     if (audioCtx) audioCtx.close().catch(() => {});
-    download(new Blob(chunks, { type: 'video/webm' }), `${filmSlug()}.webm`);
+    // MediaRecorder pode sair sem Duration (seek quebrado): conserta
+    // sem re-codificar quando dá; se não der, baixa o original mesmo.
+    let blob = new Blob(chunks, { type: 'video/webm' });
+    try {
+      const patched = patchWebMDuration(new Uint8Array(await blob.arrayBuffer()), total);
+      if (patched.patched) blob = new Blob([patched.bytes], { type: 'video/webm' });
+    } catch { /* mantém o original */ }
+    download(blob, `${filmSlug()}.webm`);
     setExporting(false);
     status(`WebM ${film.width}×${film.height} baixado${audioNote}.`, true);
+  }
+
+  async function exportWebMOfflineFilm() {
+    const fps = Math.max(1, Math.min(30, film.fps || 24));
+    const total = totalDurationMs(film);
+    const times = filmFrameTimes(film, fps);
+    const sizeCheck = validateExportSize(film.width, film.height);
+    if (!sizeCheck.ok) {
+      status(`Filme grande demais para exportar neste aparelho: ${sizeCheck.problems.join('; ')}. Reduza o formato.`, true);
+      return;
+    }
+    setPlaying(false);
+    setExporting(true);
+    await assetsReady();
+    try {
+      const { blob, codec, frames } = await exportWebMOffline({
+        width: film.width, height: film.height, fps,
+        timesMs: times, durationMs: total,
+        renderFrame: (canvas, ms) => renderFilmFrame(canvas.getContext('2d'), film, ms, assets),
+        onProgress: (doneCount, totalCount) => {
+          if (doneCount % 10 === 0 || doneCount === totalCount) {
+            status(`Codificando WebM offline… frame ${doneCount}/${totalCount}`);
+          }
+        },
+      });
+      download(blob, `${filmSlug()}.webm`);
+      status(`WebM offline ${film.width}×${film.height} (${codec.toUpperCase()}, ${frames} frames, sem áudio) baixado.`, true);
+    } catch (err) {
+      status(`WebM offline falhou: ${err.message} Use o WebM em tempo real.`, true);
+    }
+    setExporting(false);
   }
 
   async function exportGIF() {
@@ -604,6 +653,7 @@ export function mountCinematic(container, ctx = {}) {
       audioEl.pause(); audioEl.removeAttribute('src');
       changed(true);
     } else if (act === 'export-webm' && !exporting) exportWebM();
+    else if (act === 'export-webm-offline' && !exporting) exportWebMOfflineFilm();
     else if (act === 'export-gif' && !exporting) exportGIF();
     else if (act === 'export-png' && !exporting) exportPNGSequence();
     else if (act === 'export-json' && !exporting) {
