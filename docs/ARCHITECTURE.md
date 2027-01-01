@@ -184,3 +184,54 @@ nosso export avisa quando o navegador não suporta.
 Performance: formato salvo continua hex|null; o tipado ficou interno
 ao composite (parse cacheado, acumulador premultiplicado Float64,
 cache por fingerprint de conteúdo). Benchmark em `benchmarks/`.
+
+## Rodada 0.4.0 — sistema de cores
+
+Três módulos, mesma regra de sempre: matemática no núcleo puro, DOM só
+na UI.
+
+- `js/core/color.js` (ampliado): parse/format com alpha
+  (`parseColor`/`formatHex`, `#rrggbbaa`), conversões HSV/HSL,
+  `colorRamp` com hue shifting (luz puxa para o amarelo 60°, sombra
+  para o azul-violeta 255°, máx. 20° nas pontas; difere do
+  `colorRamp` antigo de `transform.js`, que segue para o
+  shadeBuffer), `harmonies`, `mixColors`/`gradientStops`, contraste
+  WCAG (`relativeLuminance`/`contrastRatio`) e
+  `simulateColorBlindness` (matrizes de dicromacia de Machado et al.
+  aplicadas direto em sRGB — simplificação assumida e documentada no
+  código). `normalizeHex` continua devolvendo `#rrggbb` sem alpha por
+  compatibilidade: chamadores existentes (paleta do projeto,
+  shadeBuffer, cinematic, library) passam o resultado para `hexToRgb`;
+  alpha vive no par `parseColor`/`formatHex`.
+- `js/core/color-names.js`: as 148 cores nomeadas do CSS Color
+  Module Level 4, cada uma `{ name, pt, hex }` (nome CSS em inglês +
+  nome em português). Hex repetido é da especificação (aqua = ciano,
+  fuchsia = magenta, gray/grey); nomes são únicos.
+  `searchNamedColors` busca nos dois idiomas sem exigir acento;
+  `nearestNamedColor` nomeia a cor atual ("vara-dourada · perto de
+  #daa520").
+- `js/core/palettes.js`: 58 paletas prontas
+  `{ id, name, category, colors }` em 11 categorias
+  (`PALETTE_CATEGORIES`: consoles retrô, comunidade pixel art,
+  natureza, tons de pele, metais, neon, pastel, terra e fogo, doces,
+  monocromáticas, diversas), além dos 20 presets de estilo que já
+  existiam em `color.js`. Paletas famosas levam o nome real (PICO-8,
+  Sweetie-16, Endesga-32, DB16, Resurrect 64 resumida, Game Boy, NES,
+  C64, ZX Spectrum, MSX, VGA); as demais são seleções próprias.
+  `searchPalettes` filtra por texto/categoria.
+- `js/ui/color-panel.js`: monta a aba Cor (estrutura em `index.html`,
+  `#color-panel-root`) — seletor HSV + sliders RGB/alpha, biblioteca
+  nomeada, paletas, favoritos/recentes (`localStorage`:
+  `pixelforge:fav-colors` / `pixelforge:fav-palettes`) e ferramentas
+  (rampa, harmonias, misturador, contraste, daltonismo). Toda a
+  matemática vem do núcleo; aqui só há UI e adaptadores de escala
+  detectados uma vez com cores conhecidas.
+
+Contrato com o editor: `mountColorPanel(root, api)`, onde `api` expõe
+`getPrimary`/`setPrimary`, `getSecondary`/`setSecondary`, `swap`,
+`getPalette`/`setPalette` e `addToPalette`. A cor atual pode ser
+`#rrggbbaa`: o alpha vai para pincel/balde/dithering pelo estado do
+editor, e o conta-gotas devolve o alpha do pixel. Clique num swatch
+aplica como atual; clique direito manda para a anterior/secundária.
+Aplicar uma paleta pronta substitui a paleta do projeto via
+`setPalette` (o projeto salvo não ganha campo novo nesta rodada).

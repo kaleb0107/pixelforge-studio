@@ -160,3 +160,65 @@ Teste real no S21 FE continua pendente do Kaleb no link publicado.
 Otimizar GIF encode (gargalo medido), alpha na UI de cor, avaliação
 de modelo local ONNX no S21 FE com licença de pesos verificada antes
 de qualquer download, e o que o retorno completo do Claude trouxer.
+
+## 0.4.0 — Todas as cores (aba Cor redesenhada)
+
+Versão menor nova, não patch: sistema de cores completo é feature
+maior. (A pendência "alpha na UI de cor" da lista anterior fecha
+aqui.)
+
+### O que funciona ✅
+- Seletor HSV (quadrado saturação/valor + faixa de matiz) sincronizado
+  com sliders RGB e alpha, hex (`#rrggbb`/`#rrggbbaa`) e leitura HSL;
+  cor atual × anterior com troca (X), clique direito em swatch manda
+  para "anterior", nome da cor nomeada mais próxima, copiar hex.
+- Alpha de verdade: cor atual translúcida pinta translúcido no
+  pincel, balde e dithering (`#rrggbbaa`), e o conta-gotas (I) pega o
+  alpha do pixel — fecha a parcial registrada na 0.3.0.
+- **148 cores nomeadas** (CSS Color Level 4) com nome em português e
+  inglês, busca nos dois idiomas sem exigir acento, favoritar e
+  copiar hex por cor.
+- **58 paletas prontas em 11 categorias** (consoles retrô 7,
+  comunidade pixel art 5, natureza 12, tons de pele 5, metais 4, neon
+  3, pastel 3, terra e fogo 5, doces 3, monocromáticas 6, diversas 5),
+  com busca, filtro por categoria, favoritas e aplicar como paleta do
+  projeto. Favoritos (cores e paletas) e recentes salvos no aparelho
+  (`localStorage`).
+- Ferramentas: rampa da cor atual com hue shifting (luz → amarelo,
+  sombra → azul-violeta, até 20° nas pontas) com adicionar à paleta;
+  harmonias complementar/análoga/tríade/tétrade/monocromática;
+  misturador com gradiente entre duas cores; contraste WCAG com
+  veredito AA/AAA e prévia; simulação de daltonismo
+  protan/deutan/tritan da cor atual e da paleta do projeto.
+- Núcleo puro novo/ampliado (`color.js`, `color-names.js`,
+  `palettes.js`) + UI (`js/ui/color-panel.js`), zero dependências,
+  nenhum campo novo no formato do projeto.
+
+### Testes 0.4.0
+Suíte **197/197** (`npm test`), incluindo `tests/colors.test.js`
+(parse/format com alpha, conversões, rampa/hue shifting, harmonias,
+mistura/gradiente, contraste, daltonismo, 148 nomeadas, 58 paletas/11
+categorias e buscas). UI em Chromium headless servindo a pasta
+localmente: aba Cor montada no desktop (1280×1080) e no mobile
+(390×844, gaveta Cor), 148 cores e 58 paletas renderizadas, tema
+escuro, **console limpo**; prints `pixelforge-cores-desktop.png` e
+`pixelforge-cores-mobile.png` em
+`workspace/goals/pixelforge-studio-pixel-art-open-source/files/`,
+conferidos visualmente. Teste real no S21 FE segue pendente do Kaleb
+no link publicado.
+
+### Limitações honestas
+- Contraste WCAG **ignora o alpha** das cores (a fórmula é de cores
+  opacas) — avisado na própria UI; cor translúcida sobre fundo
+  diferente muda o contraste real.
+- Paleta **GPL não carrega alpha** (formato do GIMP é RGB); exportar
+  GPL descarta a transparência das cores — JSON preserva.
+- Daltonismo usa as matrizes de dicromacia de Machado, Oliveira &
+  Fernandes (2009) de forma **simplificada, direto em sRGB** sem
+  linearizar: serve para conferir legibilidade, não é modelo
+  fisiológico exato.
+- `normalizeHex` segue **sem alpha por compatibilidade** (chamadores
+  antigos passam o resultado para `hexToRgb`); quem precisa de alpha
+  usa `parseColor`/`formatHex`.
+- Favoritos/recentes são do aparelho (localStorage), não viajam no
+  JSON do projeto.
