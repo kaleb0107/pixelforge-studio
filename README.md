@@ -23,7 +23,7 @@ Testes da lógica pura (Node ≥ 18, sem instalar pacotes):
 node --test "tests/*.test.js"
 ```
 
-## O que funciona de verdade (0.3.0)
+## O que funciona de verdade (0.4.0)
 
 - **4 modalidades** com presets reais: Game Asset (64×64), Animation
   (48×48, 4 frames), Cinematic (256×144 + Cinematic Studio completo),
@@ -45,6 +45,15 @@ node --test "tests/*.test.js"
   Pixel Horror, Isometric, Top-down RPG, Platformer, Tactical RPG,
   SNES-inspired, GBA-inspired, Arcade, Cinematic, Realistic.
   Cor personalizada, histórico de cores, paleta GPL/JSON (importar/exportar).
+- **Todas as cores (aba Cor)**: seletor HSV (quadrado saturação/valor +
+  matiz) com sliders RGB e **alpha de verdade** (`#rrggbbaa` no pincel,
+  balde, dithering e conta-gotas), hex/HSL, cor atual × anterior,
+  **148 cores nomeadas** (nome em português e inglês, busca sem acento),
+  **58 paletas prontas em 11 categorias** (consoles retrô, comunidade
+  pixel art, natureza, tons de pele, metais, neon, pastel…), favoritos
+  e recentes salvos no aparelho, rampas com hue shifting, harmonias,
+  misturador/gradiente, contraste WCAG e simulação de daltonismo
+  (protan/deutan/tritan).
 - **Foto → pixel real**: importar imagem, resolução final, número de cores
   com quantização median cut + refinamento k-means, dithering
   Floyd–Steinberg / Bayer / Atkinson / nenhum, contraste, saturação,
@@ -94,6 +103,30 @@ pesquisa técnica.
 MIT — veja `LICENSE`. Escolhida por ser curta, permissiva e compatível
 com uso comercial e com a maioria das licenças de ferramentas de arte;
 quem usar o PixelForge pode fechar o próprio jogo/asset sem medo.
+
+## Novidades 0.4.0
+
+- **Sistema de cores completo** (aba Cor redesenhada): seletor HSV +
+  RGB + alpha, com a cor atual podendo ser translúcida de verdade
+  (`#rrggbbaa`) — pincel, balde e dithering respeitam e o conta-gotas
+  (I) pega o alpha do pixel. Cor atual × anterior com troca (X),
+  clique direito num swatch manda a cor para "anterior", nome da cor
+  mais próxima e hex copiável.
+- **148 cores nomeadas** (as cores CSS padrão, com nome em português e
+  em inglês), pesquisáveis sem precisar de acento, com favoritar e
+  copiar hex em cada uma.
+- **58 paletas prontas em 11 categorias** — consoles retrô (Game Boy,
+  NES, C64, ZX Spectrum, MSX, VGA), comunidade pixel art (PICO-8,
+  Sweetie-16, Endesga-32, DB16, Resurrect 64 resumida), natureza, tons
+  de pele, metais, neon, pastel, terra e fogo, doces, monocromáticas e
+  diversas — com busca, filtro por categoria, favoritas e aplicar como
+  paleta do projeto. Favoritos e recentes ficam salvos no aparelho.
+- **Ferramentas de cor**: rampa da cor atual com hue shifting (sombra
+  esfria, luz esquenta) e adicionar a rampa à paleta, harmonias
+  (complementar, análoga, tríade, tétrade, monocromática),
+  misturador com gradiente entre duas cores, contraste WCAG com
+  veredito AA/AAA (ignora alpha, avisado na tela) e simulação de
+  daltonismo protan/deutan/tritan da cor e da paleta do projeto.
 
 ## Novidades 0.3.0
 

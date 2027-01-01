@@ -73,7 +73,7 @@
   </section>
 
   <footer class="home-foot">
-    <p>Fase 3: editor completo com blend modes, importar GIF animado virando pixel art, Cinematic Studio com cenas/câmera/partículas, tilemap com presets Godot/Unity/GameMaker/Defold, PRO Tools com batch e biblioteca, pipeline foto→pixel, IA gratuita sem chave (Pollinations) ou seu provedor, PNG/spritesheet/GIF/WebM. Sem conta: seu projeto fica no seu aparelho.</p>
+    <p>Fase 4: todas as cores — seletor completo com alpha, 148 cores nomeadas, 58 paletas prontas, rampas/harmonias/contraste/daltonismo, editor completo com blend modes, importar GIF animado virando pixel art, Cinematic Studio com cenas/câmera/partículas, tilemap com presets Godot/Unity/GameMaker/Defold, PRO Tools com batch e biblioteca, pipeline foto→pixel, IA gratuita sem chave (Pollinations) ou seu provedor, PNG/spritesheet/GIF/WebM. Sem conta: seu projeto fica no seu aparelho.</p>
   </footer>
 </main>
 
@@ -120,29 +120,166 @@
       </div>
 
       <section class="tab-page" data-page="color">
-        <div class="color-current">
-          <button id="swatch-primary" class="big-swatch" type="button" title="Cor principal (clique para trocar com a secundária)"></button>
-          <button id="swatch-secondary" class="big-swatch secondary" type="button" title="Cor secundária"></button>
-          <div>
-            <label>Principal <input id="color-input" type="color" value="#e8b44a"></label>
-            <label>Secundária <input id="color2-input" type="color" value="#1a1c2c"></label>
+        <div id="color-panel-root" class="cp">
+          <!-- Atual × anterior + nome + hex -->
+          <div class="cp-now">
+            <div class="cp-now-swatches">
+              <button id="swatch-secondary" class="cp-swatch cp-now-btn cp-prev" type="button" title="Cor anterior (secundária do dithering/padrão) — clique troca com a atual (X)"><span>Anterior</span></button>
+              <button id="cp-swap" class="cp-swap-btn" type="button" title="Trocar atual e anterior (X)" aria-label="Trocar cor atual e anterior">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
+              <button id="swatch-primary" class="cp-swatch cp-now-btn cp-cur" type="button" title="Cor atual — clique troca com a anterior (X)"><span>Atual</span></button>
+            </div>
+            <div class="cp-now-info">
+              <div id="cp-name" class="cp-name">—</div>
+              <div id="cp-hsl" class="cp-hsl"></div>
+              <div class="cp-hexrow">
+                <input id="cp-hex" type="text" value="#e8b44a" spellcheck="false" autocomplete="off" aria-label="Cor em hexadecimal (#rrggbb ou #rrggbbaa)">
+                <button id="cp-copy" class="btn small ghost" type="button">Copiar</button>
+                <button id="cp-fav" class="btn small ghost" type="button" aria-pressed="false">☆ Favoritar</button>
+              </div>
+              <p id="cp-status" class="hint cp-status" role="status"></p>
+            </div>
           </div>
-        </div>
-        <label class="field">Estilo / paleta
-          <select id="style-select"></select>
-        </label>
-        <p class="hint" id="style-info"></p>
-        <div id="palette" class="palette" aria-label="Paleta de cores"></div>
-        <div class="row wrap">
-          <button id="palette-add" class="btn small" type="button">Adicionar cor atual</button>
-          <button id="palette-export-gpl" class="btn small ghost" type="button">Exportar GPL</button>
-          <button id="palette-export-json" class="btn small ghost" type="button">Exportar JSON</button>
-          <label class="btn small ghost file-btn">Importar paleta
-            <input id="palette-import" type="file" accept=".gpl,.json" hidden>
+
+          <!-- Seletor HSV + RGB/alpha -->
+          <div id="cp-sv" class="cp-sv" role="slider" tabindex="0" aria-label="Saturação e brilho (arraste ou use as setas)">
+            <div id="cp-sv-thumb" class="cp-sv-thumb"></div>
+          </div>
+          <label class="cp-slider-row cp-hue-row"><span>Matiz</span>
+            <input id="cp-hue" class="cp-range cp-hue" type="range" min="0" max="360" step="1" value="42" aria-label="Matiz">
           </label>
+          <div class="cp-channels">
+            <label class="cp-slider-row"><span>R</span>
+              <input id="cp-r" class="cp-range" type="range" min="0" max="255" step="1" aria-label="Vermelho">
+              <input id="cp-r-num" class="cp-num" type="number" min="0" max="255" step="1" aria-label="Vermelho (número)">
+            </label>
+            <label class="cp-slider-row"><span>G</span>
+              <input id="cp-g" class="cp-range" type="range" min="0" max="255" step="1" aria-label="Verde">
+              <input id="cp-g-num" class="cp-num" type="number" min="0" max="255" step="1" aria-label="Verde (número)">
+            </label>
+            <label class="cp-slider-row"><span>B</span>
+              <input id="cp-b" class="cp-range" type="range" min="0" max="255" step="1" aria-label="Azul">
+              <input id="cp-b-num" class="cp-num" type="number" min="0" max="255" step="1" aria-label="Azul (número)">
+            </label>
+            <label class="cp-slider-row"><span>Alpha</span>
+              <input id="cp-a" class="cp-range" type="range" min="0" max="100" step="1" aria-label="Alpha (opacidade da cor)">
+              <span class="cp-num-wrap"><input id="cp-a-num" class="cp-num" type="number" min="0" max="100" step="1" aria-label="Alpha em porcentagem">%</span>
+            </label>
+          </div>
+          <p class="hint">Alpha menor que 100% pinta translúcido de verdade (#rrggbbaa) — pincel, balde e dithering respeitam, e o conta-gotas (I) pega o alpha do pixel. Clique direito num swatch manda a cor para “anterior”.</p>
+
+          <!-- Paleta do projeto + recentes -->
+          <details class="cp-sec" open>
+            <summary>Paleta do projeto</summary>
+            <label class="field">Estilo / paleta
+              <select id="style-select"></select>
+            </label>
+            <p class="hint" id="style-info"></p>
+            <div id="palette" class="palette" aria-label="Paleta de cores do projeto"></div>
+            <div class="row wrap">
+              <button id="palette-add" class="btn small" type="button">Adicionar cor atual</button>
+              <button id="palette-export-gpl" class="btn small ghost" type="button">Exportar GPL</button>
+              <button id="palette-export-json" class="btn small ghost" type="button">Exportar JSON</button>
+              <label class="btn small ghost file-btn">Importar paleta
+                <input id="palette-import" type="file" accept=".gpl,.json" hidden>
+              </label>
+            </div>
+            <h4>Recentes</h4>
+            <div id="color-history" class="palette small-pal" aria-label="Histórico de cores recentes"></div>
+          </details>
+
+          <!-- Favoritos -->
+          <details class="cp-sec" open>
+            <summary>Favoritos</summary>
+            <div id="cp-favorites"></div>
+          </details>
+
+          <!-- Biblioteca -->
+          <details class="cp-sec">
+            <summary>Cores nomeadas</summary>
+            <input id="cp-named-search" class="cp-search" type="search" placeholder="Buscar cor… ex.: azul, coral, oliva" aria-label="Buscar cor nomeada">
+            <p class="hint" id="cp-named-count"></p>
+            <div id="cp-named" class="cp-named-grid"></div>
+          </details>
+
+          <details class="cp-sec">
+            <summary>Paletas prontas</summary>
+            <input id="cp-pal-search" class="cp-search" type="search" placeholder="Buscar paleta…" aria-label="Buscar paleta pronta">
+            <div id="cp-pal-cats" class="cp-chips" role="group" aria-label="Categoria de paletas"></div>
+            <div id="cp-palettes" class="cp-pal-list"></div>
+          </details>
+
+          <!-- Ferramentas -->
+          <details class="cp-sec">
+            <summary>Ferramentas de cor</summary>
+            <div class="cp-tool">
+              <div class="cp-tool-head">
+                <h4>Rampa da cor atual</h4>
+                <label>Passos
+                  <select id="cp-ramp-steps" aria-label="Passos da rampa">
+                    <option value="5">5</option>
+                    <option value="7">7</option>
+                    <option value="9" selected>9</option>
+                    <option value="11">11</option>
+                  </select>
+                </label>
+              </div>
+              <div id="cp-ramp"></div>
+              <button id="cp-ramp-add" class="btn small ghost" type="button">Adicionar rampa à paleta</button>
+            </div>
+
+            <div class="cp-tool">
+              <h4>Harmonias</h4>
+              <div id="cp-harmonies"></div>
+            </div>
+
+            <div class="cp-tool">
+              <h4>Misturador</h4>
+              <div class="cp-mix-ends">
+                <div class="cp-mix-end">
+                  <button id="cp-mix-a" class="cp-swatch cp-mix-swatch" type="button" title="Cor A do misturador — clique aplica"></button>
+                  <span id="cp-mix-a-hex" class="cp-mix-hex"></span>
+                  <button id="cp-mix-a-set" class="btn small ghost" type="button">A = atual</button>
+                </div>
+                <div class="cp-mix-end">
+                  <button id="cp-mix-b" class="cp-swatch cp-mix-swatch" type="button" title="Cor B do misturador — clique aplica"></button>
+                  <span id="cp-mix-b-hex" class="cp-mix-hex"></span>
+                  <button id="cp-mix-b-set" class="btn small ghost" type="button">B = anterior</button>
+                </div>
+              </div>
+              <div id="cp-mix-grad" class="cp-mix-grad" role="slider" aria-label="Gradiente entre A e B — arraste para misturar">
+                <div id="cp-mix-marker" class="cp-mix-marker"></div>
+              </div>
+              <div id="cp-mix-steps"></div>
+              <p class="hint">Arraste no gradiente ou clique num passo para aplicar a mistura.</p>
+            </div>
+
+            <div class="cp-tool">
+              <h4>Contraste WCAG</h4>
+              <div class="cp-contrast-controls">
+                <button id="cp-contrast-other" class="cp-swatch cp-contrast-swatch" type="button" title="Outra cor do contraste — clique aplica como atual"></button>
+                <input id="cp-contrast-hex" type="text" spellcheck="false" autocomplete="off" aria-label="Outra cor do contraste em hexadecimal">
+              </div>
+              <div class="row wrap">
+                <button id="cp-contrast-prev" class="btn small ghost" type="button">Usar anterior</button>
+                <button id="cp-contrast-white" class="btn small ghost" type="button">Branco</button>
+                <button id="cp-contrast-black" class="btn small ghost" type="button">Preto</button>
+              </div>
+              <div id="cp-contrast-out"></div>
+              <div id="cp-contrast-preview" class="cp-contrast-preview"></div>
+            </div>
+
+            <div class="cp-tool">
+              <h4>Prévia de daltonismo</h4>
+              <div id="cp-cvd"></div>
+              <p class="hint">Swatch grande = cor atual simulada (clique aplica). Faixa = paleta do projeto simulada.</p>
+            </div>
+          </details>
         </div>
-        <h4>Histórico de cores</h4>
-        <div id="color-history" class="palette small-pal"></div>
+
+        <details class="cp-sec" open>
+          <summary>Pincel e padrão</summary>
         <h4>Pincel</h4>
         <label class="field">Tamanho <span id="brush-size-label">1</span>
           <input id="brush-size" type="range" min="1" max="16" value="1">
@@ -168,7 +305,8 @@
           <canvas id="pattern-preview" width="32" height="32" title="Prévia do padrão (cor primária)" aria-label="Prévia do padrão"></canvas>
         </div>
         <p class="hint">Com o pincel de padrão, só pinta onde o padrão manda: clique esquerdo usa a cor primária, botão direito a secundária. O padrão encaixa no canvas inteiro, sem costura entre traços.</p>
-        <p class="hint">Atalhos: B pincel · E borracha · D dithering · P padrão · C contorno · J escurecer · Shift+J clarear · L linha · Shift+L laço · R retângulo · O elipse · G balde · I conta-gotas · M seleção · H mover tela · X trocar cores · [ ] tamanho · Ctrl+C/Ctrl+V copiar/colar seleção · Ctrl+Z desfazer · Esc limpa seleção.</p>
+          <p class="hint">Atalhos: B pincel · E borracha · D dithering · P padrão · C contorno · J escurecer · Shift+J clarear · L linha · Shift+L laço · R retângulo · O elipse · G balde · I conta-gotas · M seleção · H mover tela · X trocar cores · [ ] tamanho · Ctrl+C/Ctrl+V copiar/colar seleção · Ctrl+Z desfazer · Esc limpa seleção.</p>
+        </details>
       </section>
 
       <section class="tab-page" data-page="layers" hidden>

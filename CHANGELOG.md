@@ -2,6 +2,33 @@
 
 ## Não lançado
 
+## 0.4.0 — Todas as cores (2027-01-01)
+
+Versão menor nova (0.3.0 → 0.4.0), não patch: é um sistema de cores
+completo e uma aba redesenhada — feature maior, não correção.
+
+- Aba Cor redesenhada: seletor HSV (saturação/valor + matiz) com
+  sliders RGB e alpha; cor atual translúcida de verdade (`#rrggbbaa`)
+  no pincel, balde e dithering, e conta-gotas pegando o alpha do
+  pixel. Atual × anterior com troca (X), clique direito manda para
+  "anterior", nome da cor mais próxima, hex/HSL e copiar hex.
+- 148 cores nomeadas CSS com nome em português e inglês, busca sem
+  acento, favoritar/copiar por cor.
+- 58 paletas prontas em 11 categorias (consoles retrô, comunidade
+  pixel art, natureza, tons de pele, metais, neon, pastel, terra e
+  fogo, doces, monocromáticas, diversas), com busca, filtro por
+  categoria, favoritas e aplicar como paleta do projeto; favoritos e
+  recentes salvos no aparelho.
+- Ferramentas: rampa com hue shifting (luz → amarelo, sombra →
+  azul-violeta) adicionável à paleta, harmonias (complementar,
+  análoga, tríade, tétrade, monocromática), misturador/gradiente,
+  contraste WCAG com veredito AA/AAA (ignora alpha, avisado na UI) e
+  simulação de daltonismo protan/deutan/tritan.
+- Núcleo novo puro e testável: `js/core/color-names.js`,
+  `js/core/palettes.js` e matemática de cor ampliada em
+  `js/core/color.js`; UI em `js/ui/color-panel.js`. Zero dependências.
+- Suíte 197/197; prints da aba Cor desktop/mobile com console limpo.
+
 ## 0.3.0 — Cinematic, tilemap, GIF, PRO Tools (2027-01-01)
 
 - Cinematic Studio: cenas/duração, camadas com parallax, câmera com
