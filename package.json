@@ -1,6 +1,6 @@
 {
   "name": "pixelforge-studio",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Estúdio open source de pixel art e animação no navegador. Zero dependências.",
   "license": "MIT",
   "type": "module",

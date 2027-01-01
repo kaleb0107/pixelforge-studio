@@ -2,6 +2,26 @@
 
 ## Não lançado
 
+## 0.5.0 — Exportação de vídeo confiável (2027-01-01)
+
+- **WebM offline (WebCodecs)**: codifica frame a frame, mais rápido
+  que tempo real, sem perder frame se a aba travar, com Duration e
+  Cues (seek de verdade) — no editor de animação e no Cinematic
+  (sem áudio; o WebM em tempo real continua sendo a rota com áudio).
+  Só aparece onde o navegador tem VideoEncoder; VP9/VP8 escolhido por
+  `isConfigSupported`. Muxer EBML próprio, zero dependências.
+- **Duration consertada** no WebM do MediaRecorder (sobrescreve ou
+  insere sem re-codificar; se inserir quebraria SeekHead/Cues, baixa
+  o original e não finge conserto).
+- **Wake Lock** durante gravação em tempo real e codificação offline.
+- **Teto de canvas do celular** (~16,7M px): escala de GIF/WebM é
+  reduzida automaticamente com aviso, em vez de exportar em branco.
+- **GIF sem acelerar**: delays distribuídos com erro acumulado
+  (30 frames a 30fps somam 1,00s, não 0,90s).
+- Suíte 205/205; teste real em Chromium headless: WebM offline VP9
+  160×90, 60 frames, 2,0s exatos, decodificado pelo ffmpeg;
+  MediaRecorder real com Duration inserida e duração 1,0s conferida.
+
 ## 0.4.0 — Todas as cores (2027-01-01)
 
 Versão menor nova (0.3.0 → 0.4.0), não patch: é um sistema de cores

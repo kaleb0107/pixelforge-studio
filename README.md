@@ -23,7 +23,7 @@ Testes da lógica pura (Node ≥ 18, sem instalar pacotes):
 node --test "tests/*.test.js"
 ```
 
-## O que funciona de verdade (0.4.0)
+## O que funciona de verdade (0.5.0)
 
 - **4 modalidades** com presets reais: Game Asset (64×64), Animation
   (48×48, 4 frames), Cinematic (256×144 + Cinematic Studio completo),
@@ -103,6 +103,18 @@ pesquisa técnica.
 MIT — veja `LICENSE`. Escolhida por ser curta, permissiva e compatível
 com uso comercial e com a maioria das licenças de ferramentas de arte;
 quem usar o PixelForge pode fechar o próprio jogo/asset sem medo.
+
+## Novidades 0.5.0
+
+- **Exportar WebM offline (rápido)**: codifica frame a frame com
+  WebCodecs — não precisa esperar o tempo do filme, não perde frame
+  se a aba travar e o arquivo sai com duração/seek certos. No editor
+  de animação e no Cinematic (sem áudio; com áudio continua o WebM
+  em tempo real). Só aparece em navegador com suporte de verdade.
+- WebM em tempo real com duração consertada, tela mantida acesa
+  durante a exportação, escala de GIF/WebM reduzida automaticamente
+  com aviso quando passaria do teto de canvas do celular, e GIF sem
+  acelerar (delays somam a duração certa).
 
 ## Novidades 0.4.0
 
