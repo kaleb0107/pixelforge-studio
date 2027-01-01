@@ -63,6 +63,27 @@ function lzwEncode(indices, minCodeSize) {
 }
 
 /**
+ * Delays em centésimos com erro acumulado distribuído: arredondar cada
+ * frame isolado faz 30 frames de 33,3ms virarem 900ms em vez de 1000ms
+ * (o GIF acelera). Arredondando o tempo acumulado, o total bate e cada
+ * delay fica a no máximo 1cs do ideal. Piso de 2cs (abaixo disso os
+ * navegadores ignoram o delay); com piso ativo o total pode passar.
+ */
+export function distributeDelayCs(durationsMs) {
+  const delays = [];
+  let accumulatedMs = 0;
+  let emittedCs = 0;
+  for (const ms of durationsMs) {
+    accumulatedMs += Math.max(0, ms || 0);
+    const targetCs = Math.round(accumulatedMs / 10);
+    const delay = Math.max(2, targetCs - emittedCs);
+    delays.push(delay);
+    emittedCs += delay;
+  }
+  return delays;
+}
+
+/**
  * @param {Array<{pixels:Array<string|null>, durationMs:number}>} frames
  * @returns {Uint8Array}
  */
@@ -107,8 +128,9 @@ export function encodeGIF(frames, width, height, opts = {}) {
     push(0x21, 0xff, 11, ...[...'NETSCAPE2.0'].map((c) => c.charCodeAt(0)));
     push(3, 1, 0, 0, 0); // loop infinito
   }
-  for (const frame of frames) {
-    const delayCs = Math.max(2, Math.round((frame.durationMs || 125) / 10));
+  const delaysCs = distributeDelayCs(frames.map((f) => f.durationMs || 125));
+  frames.forEach((frame, frameIndex) => {
+    const delayCs = delaysCs[frameIndex];
     // Graphic Control Extension (transparência + delay)
     push(0x21, 0xf9, 4, 0x09, delayCs & 255, (delayCs >> 8) & 255, transparentIndex, 0);
     // Image Descriptor
@@ -124,7 +146,7 @@ export function encodeGIF(frames, width, height, opts = {}) {
       }
     }
     push(...lzwEncode(indices, minCodeSize));
-  }
+  });
   push(0x3b); // trailer
   return new Uint8Array(bytes);
 }
