@@ -237,3 +237,15 @@ fieldset legend { color: var(--muted); font-size: .86rem; padding: 0 .3rem; }
   .spacer { display: none; }
   #mobile-bar button { padding: .7rem .1rem; font-size: .84rem; }
 }
+
+/* 0.3.0: abas novas, mounts modulares, blend por camada */
+.tabs { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: thin; }
+.tab { white-space: nowrap; }
+#cine-root canvas, #tilemap-root canvas, #protools-root canvas, #gif-import-root canvas {
+  max-width: 100%; height: auto; image-rendering: pixelated;
+  background: var(--panel2); border: 1px solid var(--border); border-radius: 6px;
+}
+#cine-root, #tilemap-root, #protools-root, #gif-import-root { display: grid; gap: .6rem; }
+#cine-root h4, #tilemap-root h4, #protools-root h4, #gif-import-root h4 { margin: .6rem 0 0; }
+.layer-blend { max-width: 8.5rem; padding: .2rem .3rem; font-size: .85rem; }
+#mobile-bar { overflow-x: auto; }
